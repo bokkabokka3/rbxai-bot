@@ -260,17 +260,34 @@
 
                 if (data && data.stats) {
                     const stats = data.stats;
-                    if (stats.balance) document.getElementById("balanceText").textContent = stats.balance;
-                    if (stats.pnl) {
-                        const pnlEl = document.getElementById("pnlText");
-                        pnlEl.textContent = stats.pnl;
-                        pnlEl.className = stats.pnl.includes("-")
+                    const balEl = document.getElementById("balanceText");
+                    const pnlEl = document.getElementById("pnlText");
+                    const tradeEl = document.getElementById("activeTradeText");
+
+                    if (currentMode === "LIVE") {
+                        // LIVE మోడ్‌లో రియల్ బ్యాలెన్స్/PnL డేటా లేకపోతే $0.00 / No Real Trades చూపిస్తుంది
+                        const liveBal = stats.live_balance || "$0.00";
+                        const livePnl = stats.live_pnl || "$0.00";
+                        balEl.textContent = liveBal;
+                        pnlEl.textContent = livePnl;
+                        pnlEl.className = livePnl.includes("-")
                             ? "text-xl font-extrabold text-rose-400"
-                            : "text-xl font-extrabold text-emerald-400";
+                            : "text-xl font-extrabold text-slate-300";
+                        tradeEl.textContent = stats.live_active_trade || "NO REAL POSITIONS";
+                    } else {
+                        // PAPER (Demo) మోడ్‌లో వర్చువల్ బ్యాలెన్స్ & PnL చూపిస్తుంది
+                        if (stats.balance) balEl.textContent = stats.balance;
+                        if (stats.pnl) {
+                            pnlEl.textContent = stats.pnl;
+                            pnlEl.className = stats.pnl.includes("-")
+                                ? "text-xl font-extrabold text-rose-400"
+                                : "text-xl font-extrabold text-emerald-400";
+                        }
+                        if (stats.active_trade) {
+                            tradeEl.textContent = stats.active_trade;
+                        }
                     }
-                    if (stats.active_trade) {
-                        document.getElementById("activeTradeText").textContent = stats.active_trade;
-                    }
+
                     if (stats.last_log) {
                         document.getElementById("botLogBox").textContent = stats.last_log;
                     }
