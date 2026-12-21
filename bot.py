@@ -1,3 +1,4 @@
+
 import os
 import time
 import threading
@@ -80,6 +81,11 @@ def get_delta_portfolio():
     except Exception as e:
         print("Delta Portfolio Exception:", e)
     return None
+
+def get_firebase_data(path):
+    """Firebase నుండి డేటాను చదవడానికి ఫంక్షన్"""
+    if not FIREBASE_URL:
+        return None
     try:
         url = f"{FIREBASE_URL}/{path}.json"
         res = requests.get(url, timeout=10)
