@@ -43,9 +43,14 @@
                     </div>
                 </div>
             </div>
-            <span id="modeBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-400 border border-sky-500/30">
-                PAPER
-            </span>
+            <div class="flex items-center gap-2">
+                <button id="soundToggleBtn" onclick="enableSoundAndNotif()" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 active:scale-95 transition">
+                    🔔 Enable Alert
+                </button>
+                <span id="modeBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-400 border border-sky-500/30">
+                    PAPER
+                </span>
+            </div>
         </div>
     </header>
 
@@ -270,6 +275,51 @@
         let currentTvSymbol = "BINANCE:BTCUSDT";
         let currentLabel = "BTC/USDT";
         let currentInterval = "5";
+        let lastAlertedTime = null;
+        let audioCtx = null;
+
+        function playAlertBeep() {
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === "suspended") {
+                    audioCtx.resume();
+                }
+                // 3 sharp alert beeps (Beep-Beep-Beep)
+                [0, 0.25, 0.5].forEach(delay => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = "sine";
+                    osc.frequency.setValueAtTime(880, audioCtx.currentTime + delay);
+                    gain.gain.setValueAtTime(0.3, audioCtx.currentTime + delay);
+                    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + delay + 0.18);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(audioCtx.currentTime + delay);
+                    osc.stop(audioCtx.currentTime + delay + 0.18);
+                });
+            } catch (e) {
+                console.log("Audio beep error:", e);
+            }
+        }
+
+        function enableSoundAndNotif() {
+            playAlertBeep();
+            const btn = document.getElementById("soundToggleBtn");
+            btn.textContent = "🔔 Alert ON";
+            btn.className = "px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+            if ("Notification" in window && Notification.permission !== "granted") {
+                Notification.requestPermission();
+            }
+            showToast("Sound & Browser Notifications Enabled!");
+        }
+
+        function sendBrowserNotification(title, body) {
+            if ("Notification" in window && Notification.permission === "granted") {
+                new Notification(title, { body: body });
+            }
+        }
 
         function showToast(message, isError = false) {
             const toast = document.getElementById("toastBox");
@@ -415,7 +465,7 @@
                     tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-500">No closed trades yet.</td></tr>`;
                 }
 
-                // A+ Setup Approval Pop-up చెక్
+                // A+ Setup Approval Pop-up + SOUND + NOTIFICATION
                 const modal = document.getElementById("approvalModal");
                 if (data && data.pending_approval && data.pending_approval.status === "WAITING") {
                     const ap = data.pending_approval;
@@ -430,6 +480,12 @@
                         ? "px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
                         : "px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30";
                     modal.classList.remove("hidden");
+
+                    if (lastAlertedTime !== ap.time) {
+                        lastAlertedTime = ap.time;
+                        playAlertBeep();
+                        sendBrowserNotification("🎯 A+ SETUP FOUND!", `${ap.side} ${ap.symbol} @ $${ap.entry} | SL: $${ap.sl} | TP: $${ap.tp}`);
+                    }
                 } else {
                     modal.classList.add("hidden");
                 }
