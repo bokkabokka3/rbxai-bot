@@ -73,14 +73,14 @@
                 </div>
             </div>
 
-            <!-- CoinDCX Full Wallet Breakdown (Visible in LIVE MODE) -->
+            <!-- Delta Exchange Full Wallet Breakdown (Visible in LIVE MODE) -->
             <div id="livePortfolioBox" class="hidden mt-3 bg-[#0b0e14] rounded-xl p-3 border border-emerald-500/30 space-y-2">
                 <div class="flex items-center justify-between text-xs">
-                    <span class="text-slate-400">CoinDCX USDT / Futures:</span>
+                    <span class="text-slate-400">Delta Total / Avail USD:</span>
                     <span id="liveUsdtFuturesText" class="font-bold text-emerald-400">$0.00 / $0.00</span>
                 </div>
                 <div class="flex items-start justify-between text-xs gap-2">
-                    <span class="text-slate-400 shrink-0">Spot Coins:</span>
+                    <span class="text-slate-400 shrink-0">Assets:</span>
                     <span id="liveHoldingsText" class="font-semibold text-sky-300 text-right">No Active Coins</span>
                 </div>
             </div>
@@ -299,12 +299,12 @@
                     const portfolioBox = document.getElementById("livePortfolioBox");
 
                     if (currentMode === "LIVE") {
-                        accHeader.textContent = "Real Account (CoinDCX)";
+                        accHeader.textContent = "Real Account (Delta Exchange)";
                         accHeader.className = "text-xs font-semibold text-emerald-400 uppercase tracking-wider";
                         portfolioBox.classList.remove("hidden");
-                        balLbl.textContent = "CoinDCX INR Wallet";
+                        balLbl.textContent = "Delta USD Balance";
                         pnlLbl.textContent = "Live Total PnL";
-                        balEl.textContent = stats.live_inr || "₹0.00";
+                        balEl.textContent = stats.live_balance || "$0.00";
                         const livePnl = stats.live_pnl || "$0.00";
                         pnlEl.textContent = livePnl;
                         pnlEl.className = livePnl.includes("-")
