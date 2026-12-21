@@ -52,7 +52,7 @@
 
     <main class="max-w-3xl mx-auto px-4 pt-4 space-y-4">
 
-        <!-- Status Message Toast (No alert()) -->
+        <!-- Status Message Toast -->
         <div id="toastBox" class="hidden rounded-xl px-4 py-2.5 text-sm font-medium border transition-all"></div>
 
         <!-- Balance & PnL Card -->
@@ -100,32 +100,54 @@
             </button>
         </section>
 
-        <!-- Live Coin Pairs (From Firebase / CoinDCX / Delta) -->
+        <!-- Live Crypto Pairs -->
         <section class="space-y-2">
             <div class="flex items-center justify-between px-1">
-                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Live Market Pairs</h2>
-                <span class="text-[11px] text-slate-500">Tap pair to switch chart</span>
+                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Live Crypto Pairs</h2>
+                <span class="text-[11px] text-slate-500">Tap to switch chart</span>
             </div>
             <div class="grid grid-cols-3 gap-2.5">
-                <button onclick="loadChart('BTCUSDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95" data-sym="BTCUSDT">
+                <button onclick="loadChart('BINANCE:BTCUSDT', 'BTC/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
                     <div class="text-xs font-bold text-white">BTC/USDT</div>
-                    <div id="price-BTCUSDT" class="text-xs font-semibold text-emerald-400 mt-1">--</div>
+                    <div id="price-BTCUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
                 </button>
-                <button onclick="loadChart('ETHUSDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95" data-sym="ETHUSDT">
+                <button onclick="loadChart('BINANCE:ETHUSDT', 'ETH/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
                     <div class="text-xs font-bold text-white">ETH/USDT</div>
-                    <div id="price-ETHUSDT" class="text-xs font-semibold text-emerald-400 mt-1">--</div>
+                    <div id="price-ETHUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
                 </button>
-                <button onclick="loadChart('SOLUSDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95" data-sym="SOLUSDT">
+                <button onclick="loadChart('BINANCE:SOLUSDT', 'SOL/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
                     <div class="text-xs font-bold text-white">SOL/USDT</div>
-                    <div id="price-SOLUSDT" class="text-xs font-semibold text-emerald-400 mt-1">--</div>
+                    <div id="price-SOLUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
                 </button>
             </div>
         </section>
 
-        <!-- Live TradingView Candlestick Chart (Reliable iframe Embed) -->
+        <!-- Live Commodities (Gold, Silver, Crude Oil) -->
+        <section class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+                <h2 class="text-xs font-bold text-amber-400 uppercase tracking-wider">Live Commodities</h2>
+                <span class="text-[11px] text-slate-500">Tap to view chart</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2.5">
+                <button onclick="loadChart('OANDA:XAUUSD', 'GOLD (XAU/USD)')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-amber-500 transition active:scale-95">
+                    <div class="text-xs font-bold text-amber-300">GOLD</div>
+                    <div class="text-[11px] font-medium text-slate-400 mt-1">XAU/USD</div>
+                </button>
+                <button onclick="loadChart('OANDA:XAGUSD', 'SILVER (XAG/USD)')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-slate-400 transition active:scale-95">
+                    <div class="text-xs font-bold text-slate-200">SILVER</div>
+                    <div class="text-[11px] font-medium text-slate-400 mt-1">XAG/USD</div>
+                </button>
+                <button onclick="loadChart('TVC:USOIL', 'CRUDE OIL (WTI)')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-sky-400 transition active:scale-95">
+                    <div class="text-xs font-bold text-sky-300">CRUDE OIL</div>
+                    <div class="text-[11px] font-medium text-slate-400 mt-1">USOIL / WTI</div>
+                </button>
+            </div>
+        </section>
+
+        <!-- Live TradingView Candlestick Chart -->
         <section class="glass-card rounded-2xl overflow-hidden shadow-xl">
             <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                <span id="chartTitle" class="text-xs font-bold text-white">BTCUSDT • 5m Live Chart</span>
+                <span id="chartTitle" class="text-xs font-bold text-white">BTC/USDT • 5m Live Chart</span>
                 <div class="flex items-center gap-1">
                     <button onclick="setIntervalTime('1')" class="tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:bg-blue-600 hover:text-white transition" data-tf="1">1m</button>
                     <button onclick="setIntervalTime('5')" class="tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-blue-600 text-white transition" data-tf="5">5m</button>
@@ -160,14 +182,13 @@
     </main>
 
     <script>
-        // మీ Firebase Realtime Database URL
         const FIREBASE_BASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com";
         let currentStatus = "PAUSED";
         let currentMode = "PAPER";
-        let currentSymbol = "BTCUSDT";
+        let currentTvSymbol = "BINANCE:BTCUSDT";
+        let currentLabel = "BTC/USDT";
         let currentInterval = "5";
 
-        // Toast notification (alert() బదులుగా)
         function showToast(message, isError = false) {
             const toast = document.getElementById("toastBox");
             if (!toast) return;
@@ -180,7 +201,6 @@
             }, 3000);
         }
 
-        // టైమ్‌ఫ్రేమ్ మార్చడానికి ఫంక్షన్
         function setIntervalTime(tf) {
             currentInterval = tf;
             document.querySelectorAll(".tf-btn").forEach(btn => {
@@ -190,20 +210,19 @@
                     btn.className = "tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:bg-blue-600 hover:text-white transition";
                 }
             });
-            loadChart(currentSymbol);
+            loadChart(currentTvSymbol, currentLabel);
         }
 
-        // TradingView Live Chart iframe అప్‌డేట్ చేయడం (100% Reliable)
-        function loadChart(symbol) {
-            currentSymbol = symbol;
+        function loadChart(tvSymbol, label) {
+            currentTvSymbol = tvSymbol;
+            currentLabel = label || tvSymbol;
             const tfLabel = currentInterval === "D" ? "1D" : (currentInterval === "60" ? "1h" : (currentInterval === "240" ? "4h" : `${currentInterval}m`));
-            document.getElementById("chartTitle").textContent = `${symbol} • ${tfLabel} Live Chart`;
+            document.getElementById("chartTitle").textContent = `${currentLabel} • ${tfLabel} Live Chart`;
 
             const iframe = document.getElementById("tv_chart_iframe");
-            iframe.src = `https://s.tradingview.com/widgetembed/?symbol=BINANCE:${symbol}&interval=${currentInterval}&theme=dark&style=1&timezone=Asia%2FKolkata&locale=en&hidesidetoolbar=0&allow_symbol_change=1`;
+            iframe.src = `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(tvSymbol)}&interval=${currentInterval}&theme=dark&style=1&timezone=Asia%2FKolkata&locale=en&hidesidetoolbar=0&allow_symbol_change=1`;
         }
 
-        // Firebase నుండి ప్రతి 3 సెకన్లకు రియల్-టైమ్ డేటా తీసుకోవడం
         async function fetchBotData() {
             try {
                 const res = await fetch(`${FIREBASE_BASE_URL}/rbxai_bot.json`);
@@ -255,14 +274,6 @@
                     if (stats.last_log) {
                         document.getElementById("botLogBox").textContent = stats.last_log;
                     }
-                    if (stats.prices) {
-                        ["BTCUSDT", "ETHUSDT", "SOLUSDT"].forEach(sym => {
-                            if (stats.prices[sym]) {
-                                const el = document.getElementById(`price-${sym}`);
-                                if (el) el.textContent = stats.prices[sym];
-                            }
-                        });
-                    }
                 }
 
                 const now = new Date();
@@ -274,7 +285,32 @@
             }
         }
 
-        // Firebase settings అప్‌డేట్ చేయడం
+        async function fetchDirectCryptoPrices() {
+            const symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
+            for (const sym of symbols) {
+                try {
+                    const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${sym}`);
+                    if (!res.ok) continue;
+                    const d = await res.json();
+                    const price = parseFloat(d.lastPrice);
+                    const change = parseFloat(d.priceChangePercent);
+                    const el = document.getElementById(`price-${sym}`);
+                    if (el && !isNaN(price)) {
+                        const formatted = price >= 1000
+                            ? price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                            : price.toFixed(2);
+                        const sign = change >= 0 ? "+" : "";
+                        el.textContent = `$${formatted} (${sign}${change.toFixed(2)}%)`;
+                        el.className = change >= 0
+                            ? "text-[11px] font-semibold text-emerald-400 mt-1"
+                            : "text-[11px] font-semibold text-rose-400 mt-1";
+                    }
+                } catch (e) {
+                    // Ignore transient network errors
+                }
+            }
+        }
+
         async function patchSettings(payload, message) {
             try {
                 const res = await fetch(`${FIREBASE_BASE_URL}/rbxai_bot/settings.json`, {
@@ -303,10 +339,11 @@
             patchSettings({ panic_close: true, status: "PAUSED" }, "PANIC CLOSE sent! Closing all trades...");
         }
 
-        // పేజీ లోడ్ అవ్వగానే లైవ్ సింక్ స్టార్ట్
         window.onload = function () {
             fetchBotData();
+            fetchDirectCryptoPrices();
             setInterval(fetchBotData, 3000);
+            setInterval(fetchDirectCryptoPrices, 3000);
         };
     </script>
 </body>
