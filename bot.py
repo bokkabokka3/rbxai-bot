@@ -1,4 +1,3 @@
-
 import os
 import time
 import threading
@@ -19,6 +18,32 @@ SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
 @app.route("/")
 def home():
     return "RBXAI SMC+ICT Bot is running 24/7!"
+
+# ==========================================================
+# 1. FIREBASE HELPER FUNCTIONS
+# ==========================================================
+def get_firebase_data(path):
+    """Firebase నుండి డేటాను చదవడానికి ఫంక్షన్"""
+    if not FIREBASE_URL:
+        return None
+    try:
+        url = f"{FIREBASE_URL}/{path}.json"
+        res = requests.get(url, timeout=10)
+        if res.status_code == 200:
+            return res.json()
+    except Exception as e:
+        print(f"Firebase Read Error ({path}):", e)
+    return None
+
+def update_firebase_data(path, data):
+    """Firebase లో డేటాను అప్‌డేట్ చేయడానికి ఫంక్షన్"""
+    if not FIREBASE_URL:
+        return
+    try:
+        url = f"{FIREBASE_URL}/{path}.json"
+        requests.patch(url, json=data, timeout=10)
+    except Exception as e:
+        print(f"Firebase Write Error ({path}):", e)
 
 # ==========================================================
 # 2. DELTA EXCHANGE INDIA PORTFOLIO & REAL-TIME PRICE FETCHER
@@ -82,105 +107,8 @@ def get_delta_portfolio():
         print("Delta Portfolio Exception:", e)
     return None
 
-def get_firebase_data(path):
-    """Firebase నుండి డేటాను చదవడానికి ఫంక్షన్"""
-    if not FIREBASE_URL:
-        return None
-    try:
-        url = f"{FIREBASE_URL}/{path}.json"
-        res = requests.get(url, timeout=10)
-        if res.status_code == 200:
-            return res.json()
-    except Exception as e:
-        print(f"Firebase Read Error ({path}):", e)
-    return None
-
-def update_firebase_data(path, data):
-    """Firebase లో డేటాను అప్‌డేట్ చేయడానికి ఫంక్షన్"""
-    if not FIREBASE_URL:
-        return
-    try:
-        url = f"{FIREBASE_URL}/{path}.json"
-        requests.patch(url, json=data, timeout=10)
-    except Exception as e:
-        print(f"Firebase Write Error ({path}):", e)
-
-# ==========================================================
-# 2. COINDCX FULL PORTFOLIO & REAL-TIME PRICE FETCHER
-# ==========================================================
-def get_coindcx_portfolio():
-    """CoinDCX API ద్వారా INR వాలెట్, USDT, అన్ని కాయిన్స్ మరియు Futures బ్యాలెన్స్ తీసుకుంటుంది"""
-    if not COINDCX_API_KEY or not COINDCX_API_SECRET:
-        print("CoinDCX Warning: API KEY or SECRET is missing in Render Environment!")
-        return None
-
-    portfolio = {
-        "inr": 0.0,
-        "usdt": 0.0,
-        "futures_usdt": 0.0,
-        "holdings": []
-    }
-
-    try:
-        # 1. Spot / Main Wallet (INR + USDT + All Coins)
-        url = "https://api.coindcx.com/exchange/v1/users/balances"
-        body = {"timestamp": int(round(time.time() * 1000))}
-        json_body = json.dumps(body, separators=(',', ':'))
-        signature = hmac.new(
-            COINDCX_API_SECRET.encode('utf-8'),
-            json_body.encode('utf-8'),
-            hashlib.sha256
-        ).hexdigest()
-        headers = {
-            'Content-Type': 'application/json',
-            'X-AUTH-APIKEY': COINDCX_API_KEY,
-            'X-AUTH-SIGNATURE': signature
-        }
-        res = requests.post(url, data=json_body, headers=headers, timeout=10)
-        if res.status_code == 200:
-            for item in res.json():
-                curr = item.get("currency", "").upper()
-                bal = float(item.get("balance", 0.0))
-                locked = float(item.get("locked_balance", 0.0))
-                total = bal + locked
-
-                if curr == "INR":
-                    portfolio["inr"] = total
-                elif curr == "USDT":
-                    portfolio["usdt"] = total
-                elif total > 0:
-                    portfolio["holdings"].append(f"{curr}: {total:.6f}".rstrip('0').rstrip('.'))
-        else:
-            print(f"CoinDCX Spot API Error ({res.status_code}): {res.text}")
-            return None
-
-        # 2. Futures Wallet Check (ఉంటే)
-        fut_url = "https://api.coindcx.com/exchange/v1/derivatives/futures/wallets"
-        fut_body = {"timestamp": int(round(time.time() * 1000))}
-        fut_json = json.dumps(fut_body, separators=(',', ':'))
-        fut_sig = hmac.new(
-            COINDCX_API_SECRET.encode('utf-8'),
-            fut_json.encode('utf-8'),
-            hashlib.sha256
-        ).hexdigest()
-        fut_headers = {
-            'Content-Type': 'application/json',
-            'X-AUTH-APIKEY': COINDCX_API_KEY,
-            'X-AUTH-SIGNATURE': fut_sig
-        }
-        fut_res = requests.get(fut_url, headers=fut_headers, timeout=8)
-        if fut_res.status_code == 200 and isinstance(fut_res.json(), list):
-            for w in fut_res.json():
-                if w.get("currency_short_name") == "USDT":
-                    portfolio["futures_usdt"] = float(w.get("balance", 0.0))
-
-        return portfolio
-    except Exception as e:
-        print("CoinDCX Portfolio Exception:", e)
-    return None
-
 def get_live_price(symbol):
-    """API Key లేకుండానే Delta Exchange లేదా CoinDCX నుండి లైవ్ ప్రైస్ తీసుకుంటుంది"""
+    """API Key లేకుండానే Delta Exchange నుండి లైవ్ ప్రైస్ తీసుకుంటుంది"""
     try:
         url = f"https://api.india.delta.exchange/v2/tickers/{symbol}"
         res = requests.get(url, timeout=5)
@@ -190,17 +118,6 @@ def get_live_price(symbol):
                 return float(data["close"]), "Delta"
     except Exception:
         pass
-
-    try:
-        url = "https://api.coindcx.com/exchange/ticker"
-        res = requests.get(url, timeout=5)
-        if res.status_code == 200:
-            for item in res.json():
-                if item.get("market") == symbol:
-                    return float(item["last_price"]), "CoinDCX"
-    except Exception:
-        pass
-
     return None, None
 
 # ==========================================================
