@@ -11,8 +11,8 @@ app = Flask(__name__)
 
 # Environment Variables (Render లో సెట్ చేసినవి - .strip() వల్ల స్పేస్/ఎంటర్ సమస్య రాదు)
 FIREBASE_URL = os.environ.get("FIREBASE_URL", "").strip().rstrip("/")
-COINDCX_API_KEY = os.environ.get("COINDCX_API_KEY", "").strip()
-COINDCX_API_SECRET = os.environ.get("COINDCX_API_SECRET", "").strip()
+DELTA_API_KEY = os.environ.get("DELTA_API_KEY", "").strip()
+DELTA_API_SECRET = os.environ.get("DELTA_API_SECRET", "").strip()
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
 
 @app.route("/")
@@ -20,12 +20,66 @@ def home():
     return "RBXAI SMC+ICT Bot is running 24/7!"
 
 # ==========================================================
-# 1. FIREBASE HELPER FUNCTIONS
+# 2. DELTA EXCHANGE INDIA PORTFOLIO & REAL-TIME PRICE FETCHER
 # ==========================================================
-def get_firebase_data(path):
-    """Firebase నుండి డేటాను చదవడానికి ఫంక్షన్"""
-    if not FIREBASE_URL:
+def get_delta_portfolio():
+    """Delta Exchange India API ద్వారా వాలెట్ బ్యాలెన్స్ (USD/USDT/INR) తీసుకుంటుంది"""
+    if not DELTA_API_KEY or not DELTA_API_SECRET:
+        print("Delta Warning: DELTA_API_KEY or DELTA_API_SECRET is missing in Render Environment!")
         return None
+
+    portfolio = {
+        "inr": 0.0,
+        "usdt": 0.0,
+        "futures_usdt": 0.0,
+        "holdings": []
+    }
+
+    try:
+        method = "GET"
+        timestamp = str(int(time.time()))
+        path = "/v2/wallet/balances"
+        query_string = ""
+        payload = ""
+
+        # Delta Exchange HMAC-SHA256 Signature
+        signature_data = method + timestamp + path + query_string + payload
+        signature = hmac.new(
+            DELTA_API_SECRET.encode("utf-8"),
+            signature_data.encode("utf-8"),
+            hashlib.sha256
+        ).hexdigest()
+
+        headers = {
+            "api-key": DELTA_API_KEY,
+            "timestamp": timestamp,
+            "signature": signature,
+            "Accept": "application/json",
+            "User-Agent": "rbxai-bot/1.0"
+        }
+
+        url = f"https://api.india.delta.exchange{path}"
+        res = requests.get(url, headers=headers, timeout=10)
+        if res.status_code == 200:
+            data = res.json().get("result", [])
+            for item in data:
+                asset = str(item.get("asset_symbol", "")).upper()
+                bal = float(item.get("balance", 0.0))
+                avail = float(item.get("available_balance", bal))
+                if asset == "INR":
+                    portfolio["inr"] += bal
+                elif asset in ("USD", "USDT"):
+                    portfolio["usdt"] += bal
+                    portfolio["futures_usdt"] += avail
+                elif bal > 0:
+                    portfolio["holdings"].append(f"{asset}: {bal:.6f}".rstrip("0").rstrip("."))
+            return portfolio
+        else:
+            print(f"Delta API Error ({res.status_code}): {res.text}")
+            return None
+    except Exception as e:
+        print("Delta Portfolio Exception:", e)
+    return None
     try:
         url = f"{FIREBASE_URL}/{path}.json"
         res = requests.get(url, timeout=10)
@@ -225,8 +279,8 @@ def trading_bot_loop():
                 leverage = int(settings.get("leverage", 5))
                 size_pct = float(settings.get("size_pct", 20)) / 100.0
 
-                # ఎల్లప్పుడూ CoinDCX పూర్తి పోర్ట్‌ఫోలియో (INR + USDT + Coins + Futures) చెక్ చేయడం
-                portfolio = get_coindcx_portfolio()
+                # ఎల్లప్పుడూ Delta Exchange India పూర్తి పోర్ట్‌ఫోలియో చెక్ చేయడం
+                portfolio = get_delta_portfolio()
                 if portfolio is not None:
                     holdings_str = ", ".join(portfolio["holdings"]) if portfolio["holdings"] else "No Active Coins"
                     update_firebase_data("rbxai_bot/stats", {
