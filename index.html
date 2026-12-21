@@ -5,7 +5,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>RBXAI Crypto Terminal</title>
-    <!-- Tailwind CSS for modern responsive UI -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
@@ -65,14 +64,27 @@
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div class="bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80">
-                    <div class="text-xs text-slate-400 mb-1">Balance</div>
+                    <div id="balanceLabel" class="text-xs text-slate-400 mb-1">Balance</div>
                     <div id="balanceText" class="text-xl font-extrabold text-white">$100.00</div>
                 </div>
                 <div class="bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80">
-                    <div class="text-xs text-slate-400 mb-1">Total PnL</div>
+                    <div id="pnlLabel" class="text-xs text-slate-400 mb-1">Total PnL</div>
                     <div id="pnlText" class="text-xl font-extrabold text-emerald-400">$0.00</div>
                 </div>
             </div>
+
+            <!-- CoinDCX Full Wallet Breakdown (Visible in LIVE MODE) -->
+            <div id="livePortfolioBox" class="hidden mt-3 bg-[#0b0e14] rounded-xl p-3 border border-emerald-500/30 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-400">CoinDCX USDT / Futures:</span>
+                    <span id="liveUsdtFuturesText" class="font-bold text-emerald-400">$0.00 / $0.00</span>
+                </div>
+                <div class="flex items-start justify-between text-xs gap-2">
+                    <span class="text-slate-400 shrink-0">Spot Coins:</span>
+                    <span id="liveHoldingsText" class="font-semibold text-sky-300 text-right">No Active Coins</span>
+                </div>
+            </div>
+
             <div class="mt-3 bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80 flex items-center justify-between">
                 <span class="text-xs text-slate-400">Active Trade</span>
                 <span id="activeTradeText" class="text-xs font-bold text-amber-400 truncate max-w-[65%]">SCANNING MARKET...</span>
@@ -98,6 +110,24 @@
             <button onclick="triggerPanicClose()" class="w-full py-3 rounded-xl text-xs font-extrabold tracking-wide bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-900/30 transition active:scale-95">
                 PANIC CLOSE ALL
             </button>
+            <div class="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-3">
+                <div>
+                    <div class="text-[11px] font-semibold text-slate-400 mb-1.5">Leverage</div>
+                    <div class="grid grid-cols-3 gap-1">
+                        <button onclick="patchSettings({leverage: 5}, 'Leverage set to 5x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">5x</button>
+                        <button onclick="patchSettings({leverage: 10}, 'Leverage set to 10x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">10x</button>
+                        <button onclick="patchSettings({leverage: 20}, 'Leverage set to 20x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">20x</button>
+                    </div>
+                </div>
+                <div>
+                    <div class="text-[11px] font-semibold text-slate-400 mb-1.5">Trade Size (%)</div>
+                    <div class="grid grid-cols-3 gap-1">
+                        <button onclick="patchSettings({size_pct: 10}, 'Trade Size set to 10%')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">10%</button>
+                        <button onclick="patchSettings({size_pct: 20}, 'Trade Size set to 20%')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">20%</button>
+                        <button onclick="patchSettings({size_pct: 50}, 'Trade Size set to 50%')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">50%</button>
+                    </div>
+                </div>
+            </div>
         </section>
 
         <!-- Live Crypto Pairs -->
@@ -261,21 +291,29 @@
                 if (data && data.stats) {
                     const stats = data.stats;
                     const balEl = document.getElementById("balanceText");
+                    const balLbl = document.getElementById("balanceLabel");
                     const pnlEl = document.getElementById("pnlText");
+                    const pnlLbl = document.getElementById("pnlLabel");
                     const tradeEl = document.getElementById("activeTradeText");
+                    const portfolioBox = document.getElementById("livePortfolioBox");
 
                     if (currentMode === "LIVE") {
-                        // LIVE మోడ్‌లో రియల్ బ్యాలెన్స్/PnL డేటా లేకపోతే $0.00 / No Real Trades చూపిస్తుంది
-                        const liveBal = stats.live_balance || "$0.00";
+                        portfolioBox.classList.remove("hidden");
+                        balLbl.textContent = "CoinDCX INR Wallet";
+                        pnlLbl.textContent = "Live Total PnL";
+                        balEl.textContent = stats.live_inr || "₹0.00";
                         const livePnl = stats.live_pnl || "$0.00";
-                        balEl.textContent = liveBal;
                         pnlEl.textContent = livePnl;
                         pnlEl.className = livePnl.includes("-")
                             ? "text-xl font-extrabold text-rose-400"
                             : "text-xl font-extrabold text-slate-300";
+                        document.getElementById("liveUsdtFuturesText").textContent = `${stats.live_balance || "$0.00"} / ${stats.live_futures || "$0.00"}`;
+                        document.getElementById("liveHoldingsText").textContent = stats.live_holdings || "No Active Coins";
                         tradeEl.textContent = stats.live_active_trade || "NO REAL POSITIONS";
                     } else {
-                        // PAPER (Demo) మోడ్‌లో వర్చువల్ బ్యాలెన్స్ & PnL చూపిస్తుంది
+                        portfolioBox.classList.add("hidden");
+                        balLbl.textContent = "Demo Balance";
+                        pnlLbl.textContent = "Total PnL";
                         if (stats.balance) balEl.textContent = stats.balance;
                         if (stats.pnl) {
                             pnlEl.textContent = stats.pnl;
@@ -323,7 +361,6 @@
                             : "text-[11px] font-semibold text-rose-400 mt-1";
                     }
                 } catch (e) {
-                    // Ignore transient network errors
                 }
             }
         }
