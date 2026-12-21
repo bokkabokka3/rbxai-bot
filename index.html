@@ -223,6 +223,33 @@
             </div>
         </section>
 
+        <!-- Trade History Table -->
+        <section class="glass-card rounded-2xl p-4 shadow-xl">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-xs font-bold text-slate-300 uppercase tracking-wider">📜 Trade History</h2>
+                <span id="historyCount" class="text-[11px] font-semibold text-slate-400">0 Trades</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="border-b border-slate-800 text-slate-400">
+                            <th class="py-2 pr-2">Time</th>
+                            <th class="py-2 pr-2">Pair</th>
+                            <th class="py-2 pr-2">Side</th>
+                            <th class="py-2 pr-2">Entry</th>
+                            <th class="py-2 pr-2">Exit</th>
+                            <th class="py-2 text-right">PnL</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tradeHistoryBody" class="divide-y divide-slate-800/60">
+                        <tr>
+                            <td colspan="6" class="py-4 text-center text-slate-500">No closed trades yet.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
         <!-- Live SMC + ICT Bot Chat / Log -->
         <section class="glass-card rounded-2xl p-4">
             <div class="flex items-center justify-between mb-2">
@@ -359,6 +386,33 @@
                     if (stats.last_log) {
                         document.getElementById("botLogBox").textContent = stats.last_log;
                     }
+                }
+
+                // Trade History Table Render
+                const tbody = document.getElementById("tradeHistoryBody");
+                const countEl = document.getElementById("historyCount");
+                if (data && data.history) {
+                    const records = Object.values(data.history).reverse();
+                    countEl.textContent = `${records.length} Trades`;
+                    tbody.innerHTML = records.slice(0, 20).map(r => {
+                        const isWin = parseFloat(r.pnl) >= 0;
+                        const sideClass = r.side === "LONG" ? "text-emerald-400" : "text-rose-400";
+                        const pnlClass = isWin ? "text-emerald-400 font-bold" : "text-rose-400 font-bold";
+                        const sign = isWin ? "+" : "";
+                        return `
+                            <tr>
+                                <td class="py-2 pr-2 text-slate-400 whitespace-nowrap">${r.time || "-"}</td>
+                                <td class="py-2 pr-2 font-bold text-white">${r.symbol}</td>
+                                <td class="py-2 pr-2 font-bold ${sideClass}">${r.side}</td>
+                                <td class="py-2 pr-2 text-slate-300">$${r.entry}</td>
+                                <td class="py-2 pr-2 text-slate-300">$${r.exit}</td>
+                                <td class="py-2 text-right ${pnlClass}">${sign}$${r.pnl}</td>
+                            </tr>
+                        `;
+                    }).join("");
+                } else {
+                    countEl.textContent = "0 Trades";
+                    tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-500">No closed trades yet.</td></tr>`;
                 }
 
                 // A+ Setup Approval Pop-up చెక్
