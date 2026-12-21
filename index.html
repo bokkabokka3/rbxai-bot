@@ -51,6 +51,31 @@
 
     <main class="max-w-3xl mx-auto px-4 pt-4 space-y-4">
 
+        <!-- A+ Setup Approval Pop-up Modal -->
+        <div id="approvalModal" class="hidden fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="w-full max-w-sm bg-[#131722] border-2 border-amber-500 rounded-2xl p-5 shadow-2xl shadow-amber-500/20 space-y-4">
+                <div class="flex items-center justify-between">
+                    <span class="text-sm font-extrabold text-amber-400 tracking-wide">🎯 A+ SETUP FOUND!</span>
+                    <span id="popSideBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">LONG</span>
+                </div>
+                <div class="bg-[#0b0e14] rounded-xl p-3 border border-slate-800 space-y-1.5 text-xs">
+                    <div class="flex justify-between"><span class="text-slate-400">Pair:</span><span id="popSymbol" class="font-bold text-white">BTCUSDT</span></div>
+                    <div class="flex justify-between"><span class="text-slate-400">Entry Price:</span><span id="popEntry" class="font-bold text-sky-400">$0.00</span></div>
+                    <div class="flex justify-between"><span class="text-slate-400">Stop Loss (SL):</span><span id="popSL" class="font-bold text-rose-400">$0.00</span></div>
+                    <div class="flex justify-between"><span class="text-slate-400">Take Profit (TP):</span><span id="popTP" class="font-bold text-emerald-400">$0.00</span></div>
+                    <div class="pt-1.5 border-t border-slate-800 text-[11px] text-amber-300" id="popReason">SMC + ICT Confluence</div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="respondApproval('REJECTED')" class="py-3 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition active:scale-95">
+                        ❌ REJECT
+                    </button>
+                    <button onclick="respondApproval('APPROVED')" class="py-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition active:scale-95">
+                        ✅ APPROVE TRADE
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <!-- Status Message Toast -->
         <div id="toastBox" class="hidden rounded-xl px-4 py-2.5 text-sm font-medium border transition-all"></div>
 
@@ -336,6 +361,25 @@
                     }
                 }
 
+                // A+ Setup Approval Pop-up చెక్
+                const modal = document.getElementById("approvalModal");
+                if (data && data.pending_approval && data.pending_approval.status === "WAITING") {
+                    const ap = data.pending_approval;
+                    document.getElementById("popSymbol").textContent = ap.symbol;
+                    document.getElementById("popEntry").textContent = `$${ap.entry}`;
+                    document.getElementById("popSL").textContent = `$${ap.sl}`;
+                    document.getElementById("popTP").textContent = `$${ap.tp}`;
+                    document.getElementById("popReason").textContent = ap.reason || "SMC + ICT Setup";
+                    const sideBadge = document.getElementById("popSideBadge");
+                    sideBadge.textContent = ap.side;
+                    sideBadge.className = ap.side === "LONG"
+                        ? "px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                        : "px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30";
+                    modal.classList.remove("hidden");
+                } else {
+                    modal.classList.add("hidden");
+                }
+
                 const now = new Date();
                 document.getElementById("lastUpdateText").textContent = `Updated ${now.toLocaleTimeString()}`;
             } catch (err) {
@@ -396,6 +440,21 @@
 
         function triggerPanicClose() {
             patchSettings({ panic_close: true, status: "PAUSED" }, "PANIC CLOSE sent! Closing all trades...");
+        }
+
+        async function respondApproval(decision) {
+            try {
+                await fetch(`${FIREBASE_BASE_URL}/rbxai_bot/pending_approval.json`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ status: decision })
+                });
+                document.getElementById("approvalModal").classList.add("hidden");
+                showToast(decision === "APPROVED" ? "Trade APPROVED! Executing..." : "Setup REJECTED.", decision === "REJECTED");
+                fetchBotData();
+            } catch (err) {
+                showToast("Failed to send response!", true);
+            }
         }
 
         window.onload = function () {
