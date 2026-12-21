@@ -9,10 +9,10 @@ from flask import Flask
 
 app = Flask(__name__)
 
-# Environment Variables (Render లో సెట్ చేసినవి)
-FIREBASE_URL = os.environ.get("FIREBASE_URL", "").rstrip("/")
-COINDCX_API_KEY = os.environ.get("COINDCX_API_KEY", "")
-COINDCX_API_SECRET = os.environ.get("COINDCX_API_SECRET", "")
+# Environment Variables (Render లో సెట్ చేసినవి - .strip() వల్ల స్పేస్/ఎంటర్ సమస్య రాదు)
+FIREBASE_URL = os.environ.get("FIREBASE_URL", "").strip().rstrip("/")
+COINDCX_API_KEY = os.environ.get("COINDCX_API_KEY", "").strip()
+COINDCX_API_SECRET = os.environ.get("COINDCX_API_SECRET", "").strip()
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
 
 @app.route("/")
@@ -51,6 +51,7 @@ def update_firebase_data(path, data):
 def get_coindcx_portfolio():
     """CoinDCX API ద్వారా INR వాలెట్, USDT, అన్ని కాయిన్స్ మరియు Futures బ్యాలెన్స్ తీసుకుంటుంది"""
     if not COINDCX_API_KEY or not COINDCX_API_SECRET:
+        print("CoinDCX Warning: API KEY or SECRET is missing in Render Environment!")
         return None
 
     portfolio = {
@@ -89,6 +90,9 @@ def get_coindcx_portfolio():
                     portfolio["usdt"] = total
                 elif total > 0:
                     portfolio["holdings"].append(f"{curr}: {total:.6f}".rstrip('0').rstrip('.'))
+        else:
+            print(f"CoinDCX Spot API Error ({res.status_code}): {res.text}")
+            return None
 
         # 2. Futures Wallet Check (ఉంటే)
         fut_url = "https://api.coindcx.com/exchange/v1/derivatives/futures/wallets"
@@ -112,7 +116,7 @@ def get_coindcx_portfolio():
 
         return portfolio
     except Exception as e:
-        print("CoinDCX Portfolio Error:", e)
+        print("CoinDCX Portfolio Exception:", e)
     return None
 
 def get_live_price(symbol):
