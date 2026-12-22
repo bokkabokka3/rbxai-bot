@@ -33,7 +33,7 @@
         <div class="max-w-3xl mx-auto flex items-center justify-between">
             <div class="flex items-center gap-2.5">
                 <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-extrabold text-white shadow-lg shadow-blue-500/20">
-                    R
+                    <span id="popReason" class="text-[11px] text-amber-300">SMC + ICT Confluence</span>
                 </div>
                 <div>
                     <h1 class="text-base font-bold text-white leading-tight">RBXAI Crypto <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">2.0 PRO</span></h1>
@@ -83,6 +83,32 @@
 
         <!-- Status Message Toast -->
         <div id="toastBox" class="hidden rounded-xl px-4 py-2.5 text-sm font-medium border transition-all"></div>
+
+        <!-- 3.0 PRO: Real-Time Market Sessions, Kill-Zone & Fear/Greed Bar -->
+        <section class="glass-card rounded-2xl p-3.5 shadow-xl space-y-2.5">
+            <div class="flex items-center justify-between text-[11px]">
+                <span class="font-bold text-slate-300 uppercase tracking-wider">🌍 Live Market Sessions (UTC)</span>
+                <span id="utcClockText" class="font-mono font-bold text-sky-400">--:--:-- UTC</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center text-[11px]">
+                <div class="bg-[#0b0e14] rounded-xl p-2 border border-slate-800/80">
+                    <div class="text-slate-400 text-[10px]">ASIAN</div>
+                    <div id="sess-asian" class="font-extrabold text-slate-400 mt-0.5">--</div>
+                </div>
+                <div class="bg-[#0b0e14] rounded-xl p-2 border border-slate-800/80">
+                    <div class="text-slate-400 text-[10px]">LONDON</div>
+                    <div id="sess-london" class="font-extrabold text-slate-400 mt-0.5">--</div>
+                </div>
+                <div class="bg-[#0b0e14] rounded-xl p-2 border border-slate-800/80">
+                    <div class="text-slate-400 text-[10px]">NEW YORK</div>
+                    <div id="sess-ny" class="font-extrabold text-slate-400 mt-0.5">--</div>
+                </div>
+            </div>
+            <div class="flex items-center justify-between bg-[#0b0e14] rounded-xl px-3 py-2 border border-slate-800/80 text-xs">
+                <span class="text-slate-400">Real Crypto Fear & Greed:</span>
+                <span id="fearGreedText" class="font-extrabold text-amber-400">Fetching live index...</span>
+            </div>
+        </section>
 
         <!-- Balance & PnL Card -->
         <section class="glass-card rounded-2xl p-4 shadow-xl">
@@ -176,6 +202,31 @@
             </div>
         </section>
 
+        <!-- 3.0 PRO: Real-Time TradingView Interactive Chart & One-Click Execution -->
+        <section class="glass-card rounded-2xl p-3.5 shadow-xl space-y-2.5">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot"></span>
+                    <span id="chartTitleText" class="text-xs font-extrabold text-white">BTC/USDT LIVE CHART</span>
+                </div>
+                <div class="flex items-center gap-1">
+                    <button onclick="changeTimeframe('5')" id="tf-5" class="tf-btn px-2 py-1 rounded text-[10px] font-bold bg-blue-600 text-white">5m</button>
+                    <button onclick="changeTimeframe('15')" id="tf-15" class="tf-btn px-2 py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-300">15m</button>
+                    <button onclick="changeTimeframe('60')" id="tf-60" class="tf-btn px-2 py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-300">1h</button>
+                    <button onclick="changeTimeframe('240')" id="tf-240" class="tf-btn px-2 py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-300">4h</button>
+                </div>
+            </div>
+            <div id="tvChartContainer" class="w-full h-[270px] rounded-xl overflow-hidden border border-slate-800 bg-[#0b0e14]"></div>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button onclick="executeManualQuickTrade('LONG')" class="py-2.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30 transition active:scale-95">
+                    ⚡ QUICK LONG (BUY)
+                </button>
+                <button onclick="executeManualQuickTrade('SHORT')" class="py-2.5 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-900/30 transition active:scale-95">
+                    ⚡ QUICK SHORT (SELL)
+                </button>
+            </div>
+        </section>
+
         <!-- Live Crypto Pairs -->
         <section class="space-y-2">
             <div class="flex items-center justify-between px-1">
@@ -229,18 +280,18 @@
                 <span class="text-[11px] text-slate-500">Live Scanner</span>
             </div>
             <div class="grid grid-cols-3 gap-2.5">
-                <div class="glass-card rounded-xl p-3 text-left border-amber-500/20">
+                <button onclick="loadChart('TVC:GOLD', 'GOLD (XAU)', 'PAXGUSDT')" class="glass-card rounded-xl p-3 text-left border-amber-500/20 hover:border-amber-400 transition active:scale-95">
                     <div class="text-xs font-bold text-amber-300">GOLD (XAU)</div>
                     <div id="price-PAXGUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
-                </div>
-                <div class="glass-card rounded-xl p-3 text-left border-slate-500/30">
+                </button>
+                <button onclick="loadChart('TVC:SILVER', 'SILVER (XAG)', 'XAGUSD')" class="glass-card rounded-xl p-3 text-left border-slate-500/30 hover:border-slate-300 transition active:scale-95">
                     <div class="text-xs font-bold text-slate-200">SILVER (XAG)</div>
                     <div id="price-XAGUSD" class="text-[11px] font-semibold text-sky-400 mt-1">Syncing...</div>
-                </div>
-                <div class="glass-card rounded-xl p-3 text-left border-orange-500/20">
+                </button>
+                <button onclick="loadChart('TVC:USOIL', 'CRUDE OIL', 'CRUDEOIL')" class="glass-card rounded-xl p-3 text-left border-orange-500/20 hover:border-orange-400 transition active:scale-95">
                     <div class="text-xs font-bold text-orange-300">CRUDE OIL</div>
                     <div id="price-CRUDEOIL" class="text-[11px] font-semibold text-sky-400 mt-1">Syncing...</div>
-                </div>
+                </button>
             </div>
         </section>
 
@@ -326,9 +377,97 @@
         let currentAutoPilot = false;
         let currentTvSymbol = "BINANCE:BTCUSDT";
         let currentLabel = "BTC/USDT";
+        let currentBotSymbol = "BTCUSDT";
         let currentInterval = "5";
         let lastAlertedTime = null;
         let audioCtx = null;
+
+        function renderTradingViewChart() {
+            const container = document.getElementById("tvChartContainer");
+            if (!container) return;
+            const src = `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(currentTvSymbol)}&interval=${currentInterval}&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=131722&studies=[]&theme=dark&style=1&timezone=Asia%2FKolkata&withdateranges=0&hide_volume=0`;
+            container.innerHTML = `<iframe src="${src}" class="w-full h-full border-0" allowtransparency="true" scrolling="no"></iframe>`;
+        }
+
+        function loadChart(tvSymbol, label, botSym = null) {
+            currentTvSymbol = tvSymbol;
+            currentLabel = label;
+            currentBotSymbol = botSym || tvSymbol.split(":")[1] || "BTCUSDT";
+            const titleEl = document.getElementById("chartTitleText");
+            if (titleEl) titleEl.textContent = `${label} LIVE CHART`;
+            renderTradingViewChart();
+            showToast(`Loaded ${label} Real-Time Chart`);
+        }
+
+        function changeTimeframe(tf) {
+            currentInterval = tf;
+            document.querySelectorAll(".tf-btn").forEach(btn => {
+                btn.className = "tf-btn px-2 py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-300";
+            });
+            const activeBtn = document.getElementById(`tf-${tf}`);
+            if (activeBtn) activeBtn.className = "tf-btn px-2 py-1 rounded text-[10px] font-bold bg-blue-600 text-white";
+            renderTradingViewChart();
+        }
+
+        async function executeManualQuickTrade(side) {
+            try {
+                await fetch(`${FIREBASE_BASE_URL}/rbxai_bot/manual_order.json`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        symbol: currentBotSymbol,
+                        side: side,
+                        status: "PENDING",
+                        time: new Date().toISOString()
+                    })
+                });
+                showToast(`⚡ Sent Real-Time ${side} Order for ${currentLabel}!`);
+            } catch (e) {
+                showToast("Failed to send quick order!", true);
+            }
+        }
+
+        function updateLiveSessions() {
+            const now = new Date();
+            const utcHour = now.getUTCHours();
+            const clockEl = document.getElementById("utcClockText");
+            if (clockEl) clockEl.textContent = now.toUTCString().slice(17, 25) + " UTC";
+
+            // Real Global Market Hours (UTC)
+            const asianOpen = utcHour >= 0 && utcHour < 9;
+            const londonOpen = utcHour >= 7 && utcHour < 16;
+            const nyOpen = utcHour >= 12 && utcHour < 21;
+
+            const setSess = (id, isOpen, isKill) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                if (isOpen) {
+                    el.textContent = isKill ? "🔥 KILL-ZONE" : "OPEN";
+                    el.className = isKill ? "font-extrabold text-amber-400 mt-0.5" : "font-extrabold text-emerald-400 mt-0.5";
+                } else {
+                    el.textContent = "CLOSED";
+                    el.className = "font-extrabold text-slate-500 mt-0.5";
+                }
+            };
+            setSess("sess-asian", asianOpen, false);
+            setSess("sess-london", londonOpen, utcHour >= 7 && utcHour <= 10);
+            setSess("sess-ny", nyOpen, utcHour >= 12 && utcHour <= 15);
+        }
+
+        async function fetchRealFearGreed() {
+            try {
+                const res = await fetch("https://api.alternative.me/fng/?limit=1");
+                if (!res.ok) return;
+                const json = await res.json();
+                const item = json.data && json.data[0];
+                const el = document.getElementById("fearGreedText");
+                if (item && el) {
+                    const val = parseInt(item.value);
+                    el.textContent = `${val}/100 (${item.value_classification})`;
+                    el.className = val >= 55 ? "font-extrabold text-emerald-400" : (val <= 35 ? "font-extrabold text-rose-400" : "font-extrabold text-amber-400");
+                }
+            } catch (e) {}
+        }
 
         function playAlertBeep() {
             try {
@@ -703,10 +842,15 @@
                     if (audioCtx.state === "suspended") audioCtx.resume();
                 }, { once: true });
             }
+            renderTradingViewChart();
+            updateLiveSessions();
+            fetchRealFearGreed();
             fetchBotData();
             fetchDirectCryptoPrices();
+            setInterval(updateLiveSessions, 1000);
             setInterval(fetchBotData, 3000);
             setInterval(fetchDirectCryptoPrices, 3000);
+            setInterval(fetchRealFearGreed, 60000);
         };
     </script>
 </body>
