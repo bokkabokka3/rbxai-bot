@@ -93,11 +93,16 @@
       </div>
     </section>
 
-    <!-- VIRTUAL ACCOUNT ($1000 BASE) -->
+    <!-- VIRTUAL ACCOUNT ($1000 BASE + RELOAD $1000) -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between">
         <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Virtual Account (Demo)</h2>
-        <span id="botStatusBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">ACTIVE</span>
+        <div class="flex items-center gap-2">
+          <button onclick="reloadAccount1000()" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 hover:bg-sky-600/30 transition">
+            🔄 Reload $1000
+          </button>
+          <span id="botStatusBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">ACTIVE</span>
+        </div>
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="subcard p-3">
@@ -126,21 +131,28 @@
       </div>
     </section>
 
-    <!-- QUICK MANUAL ORDER -->
+    <!-- QUICK MANUAL ORDER (CRYPTO + COMMODITIES) -->
     <section class="card p-4 space-y-3">
       <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Quick Manual Override</h2>
       <div class="flex gap-2">
         <select id="manualSymbol" class="flex-1 bg-[#0f131a] border border-[#2a3441] rounded-xl px-3 py-2 text-xs text-white font-semibold outline-none">
-          <option value="BTCUSDT">BTCUSDT</option>
-          <option value="ETHUSDT">ETHUSDT</option>
-          <option value="SOLUSDT">SOLUSDT</option>
-          <option value="BNBUSDT">BNBUSDT</option>
-          <option value="XRPUSDT">XRPUSDT</option>
-          <option value="SUIUSDT">SUIUSDT</option>
-          <option value="DOGEUSDT">DOGEUSDT</option>
-          <option value="ADAUSDT">ADAUSDT</option>
-          <option value="LINKUSDT">LINKUSDT</option>
-          <option value="AVAXUSDT">AVAXUSDT</option>
+          <optgroup label="Commodities">
+            <option value="GOLD">GOLD (XAU)</option>
+            <option value="SILVER">SILVER (XAG)</option>
+            <option value="CRUDEOIL">CRUDE OIL (WTI)</option>
+          </optgroup>
+          <optgroup label="Crypto">
+            <option value="BTCUSDT">BTCUSDT</option>
+            <option value="ETHUSDT">ETHUSDT</option>
+            <option value="SOLUSDT">SOLUSDT</option>
+            <option value="BNBUSDT">BNBUSDT</option>
+            <option value="XRPUSDT">XRPUSDT</option>
+            <option value="SUIUSDT">SUIUSDT</option>
+            <option value="DOGEUSDT">DOGEUSDT</option>
+            <option value="ADAUSDT">ADAUSDT</option>
+            <option value="LINKUSDT">LINKUSDT</option>
+            <option value="AVAXUSDT">AVAXUSDT</option>
+          </optgroup>
         </select>
         <button onclick="sendManualOrder('LONG')" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white">LONG</button>
         <button onclick="sendManualOrder('SHORT')" class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white">SHORT</button>
@@ -169,9 +181,14 @@
       </div>
     </section>
 
-    <!-- TRADE HISTORY -->
+    <!-- TRADE HISTORY + DOWNLOAD STATISTICS -->
     <section class="card p-4 space-y-3">
-      <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Recent Trade History</h2>
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Recent Trade History</h2>
+        <button onclick="downloadStatsCSV()" class="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 hover:bg-sky-600/30 transition">
+          📥 Download Stats
+        </button>
+      </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-[11px]">
           <thead class="text-gray-400 border-b border-[#222a35]">
@@ -198,6 +215,7 @@
 
     let currentSettings = { status: "ACTIVE", mode: "PAPER", auto_pilot: true };
     let equityChart = null;
+    let latestHistoryItems = [];
 
     function showToast(msg, isError = false) {
       const el = document.getElementById("statusToast");
@@ -206,6 +224,42 @@
         ? "rounded-xl px-3.5 py-2.5 text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30"
         : "rounded-xl px-3.5 py-2.5 text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
       setTimeout(() => el.classList.add("hidden"), 3000);
+    }
+
+    function downloadStatsCSV() {
+      if (!latestHistoryItems || latestHistoryItems.length === 0) {
+        showToast("Download చేయడానికి ట్రేడ్ హిస్టరీ ఇంకా లేదు.", true);
+        return;
+      }
+
+      const headers = ["Time", "Pair", "Side", "Entry", "Exit", "PnL ($)", "Reason", "Running Balance ($)"];
+      let running = START_EQUITY;
+      const rows = latestHistoryItems.map(t => {
+        const pnl = Number(t.pnl || 0);
+        running = +(running + pnl).toFixed(2);
+        return [
+          t.time || "",
+          t.symbol || "",
+          t.side || "",
+          t.entry || "",
+          t.exit || "",
+          pnl.toFixed(2),
+          t.reason || "",
+          running.toFixed(2)
+        ].join(",");
+      });
+
+      const csvContent = [headers.join(","), ...rows].join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `RBXAI_Trade_Stats_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Stats CSV డౌన్‌లోడ్ అయింది!");
     }
 
     async function fbGet(path) {
@@ -277,6 +331,13 @@
       });
     }
 
+    function getTradingViewUrl(sym) {
+      if (sym === "GOLD") return "https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD";
+      if (sym === "SILVER") return "https://www.tradingview.com/chart/?symbol=OANDA:XAGUSD";
+      if (sym === "CRUDEOIL") return "https://www.tradingview.com/chart/?symbol=TVC:USOIL";
+      return `https://www.tradingview.com/chart/?symbol=BINANCE:${sym}`;
+    }
+
     function renderPositions(trades) {
       const container = document.getElementById("positionsContainer");
       const badge = document.getElementById("openCountBadge");
@@ -293,7 +354,7 @@
         const pnlStr = `${isNeg ? "-" : "+"}$${Math.abs(pnl).toFixed(2)}`;
         const pnlColor = isNeg ? "text-rose-400" : "text-emerald-400";
         const sideColor = t.side === "LONG" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400";
-        const tvUrl = `https://www.tradingview.com/chart/?symbol=BINANCE:${t.symbol}`;
+        const tvUrl = getTradingViewUrl(t.symbol);
         return `
           <a href="${tvUrl}" target="_blank" class="block subcard p-3.5 hover:border-sky-500/50 transition">
             <div class="flex items-center justify-between mb-2">
@@ -324,11 +385,12 @@
         const pct = item.pct || 0;
         const barColor = pct >= 75 ? "bg-emerald-500" : (pct >= 50 ? "bg-amber-400" : "bg-sky-500");
         const dirColor = item.dir === "LONG" ? "text-emerald-400" : (item.dir === "SHORT" ? "text-rose-400" : "text-gray-400");
+        const displayName = item.sym.replace("USDT", "");
         return `
           <div class="subcard px-3 py-2 space-y-1">
             <div class="flex items-center justify-between text-xs">
               <div class="flex items-center gap-2">
-                <span class="font-bold text-white">${item.sym.replace("USDT", "")}</span>
+                <span class="font-bold text-white">${displayName}</span>
                 <span class="text-[10px] font-semibold ${dirColor}">${item.dir || "WAIT"}</span>
                 <span class="text-[10px] text-gray-400">${item.status || ""}</span>
               </div>
@@ -345,6 +407,7 @@
       const tbody = document.getElementById("historyBody");
       if (!historyObj || typeof historyObj !== "object") return;
       const items = Object.values(historyObj);
+      latestHistoryItems = items;
       if (items.length === 0) return;
 
       let running = START_EQUITY;
@@ -460,6 +523,30 @@
       const sym = document.getElementById("manualSymbol").value;
       await fbPatch("rbxai_bot/manual_order", { symbol: sym, side, status: "PENDING" });
       showToast(`Manual ${side} order sent for ${sym}`);
+    }
+
+    async function reloadAccount1000() {
+      if (!confirm("మళ్ళీ $1000.00 తో ఫ్రెష్‌గా రీలోడ్ చేయాలా? పాత ట్రేడ్ హిస్టరీ క్లియర్ అవుతుంది.")) return;
+      await Promise.all([
+        fetch(`${FIREBASE_URL}/rbxai_bot/history.json`, { method: "DELETE" }),
+        fbPatch("rbxai_bot/stats", {
+          balance: "$1000.00",
+          pnl: "+$0.00",
+          active_trade: "SCANNING SMC PRO...",
+          active_trades: []
+        }),
+        fbPatch("rbxai_bot/settings", { reset_balance: true })
+      ]);
+      latestHistoryItems = [];
+      document.getElementById("historyBody").innerHTML = `<tr><td colspan="5" class="py-4 text-center text-gray-500">No closed trades yet.</td></tr>`;
+      document.getElementById("winRateBadge").textContent = "Win Rate: 0%";
+      if (equityChart) {
+        equityChart.data.labels = ["Start"];
+        equityChart.data.datasets[0].data = [START_EQUITY];
+        equityChart.update();
+      }
+      showToast("🔄 $1000.00 కి ఫ్రెష్‌గా రీలోడ్ అయింది!");
+      syncAll();
     }
 
     initChart();
