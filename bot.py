@@ -23,7 +23,7 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
 CRYPTO_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT"]
 COMMODITY_MAP = {"XAUUSD": "GC=F", "XAGUSD": "SI=F", "CRUDEOIL": "CL=F"}
-ALL_TRADE_SYMBOLS = CRYPTO_SYMBOLS + ["XAUUSD", "XAGUSD"]
+ALL_TRADE_SYMBOLS = ["SOLUSDT", "XAUUSD", "BTCUSDT", "ETHUSDT", "XAGUSD", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT"]
 
 virtual_balance = 1000.0
 virtual_pnl = 0.0
@@ -79,11 +79,7 @@ def get_klines(symbol, interval="1h", limit=250):
             if res.status_code == 200:
                 result = res.json()["chart"]["result"][0]
                 q = result["indicators"]["quote"][0]
-                opens = q.get("open", [])
-                highs = q.get("high", [])
-                lows = q.get("low", [])
-                closes = q.get("close", [])
-                vols = q.get("volume", [])
+                opens, highs, lows, closes, vols = q.get("open", []), q.get("high", []), q.get("low", []), q.get("close", []), q.get("volume", [])
                 klines = []
                 for o, h, l, c, v in zip(opens, highs, lows, closes, vols):
                     if o is not None and h is not None and l is not None and c is not None:
@@ -112,11 +108,7 @@ def get_1year_klines(symbol, interval="1h", target_candles=8760):
             if res.status_code == 200:
                 result = res.json()["chart"]["result"][0]
                 q = result["indicators"]["quote"][0]
-                opens = q.get("open", [])
-                highs = q.get("high", [])
-                lows = q.get("low", [])
-                closes = q.get("close", [])
-                vols = q.get("volume", [])
+                opens, highs, lows, closes, vols = q.get("open", []), q.get("high", []), q.get("low", []), q.get("close", []), q.get("volume", [])
                 klines = []
                 for o, h, l, c, v in zip(opens, highs, lows, closes, vols):
                     if o is not None and h is not None and l is not None and c is not None:
@@ -188,7 +180,7 @@ def btc_guard_safe():
     return abs((close_p - open_p) / open_p) * 100 < 1.0
 
 def strict_trade_filter(symbol, side):
-    """SOLUSDT: EMA50 + 1.5x Vol | మిగతావి (BTC, ETH, XAUUSD, XAGUSD): EMA 9/21/200 + RSI"""
+    """హైబ్రిడ్ సెటప్: SOLUSDT & XAUUSD -> EMA50 + 1.5x Vol | మిగతావి -> EMA 9/21/200 + RSI(14)"""
     if symbol in CRYPTO_SYMBOLS and symbol != "BTCUSDT" and not btc_guard_safe():
         return False, "BTC Guard Active (±1% spike)"
 
@@ -198,14 +190,15 @@ def strict_trade_filter(symbol, side):
     closes = [float(k[4]) for k in klines]
     volumes = [float(k[5]) for k in klines]
 
-    if symbol == "SOLUSDT":
+    if symbol in ["SOLUSDT", "XAUUSD"]:
         ema50 = calc_ema_list(closes, 50)[-1]
         avg_vol = sum(volumes[-21:-1]) / 20
-        if side == "LONG" and closes[-1] > ema50 and volumes[-1] >= avg_vol * 1.5:
-            return True, "SOL EMA50 + 1.5x Vol OK"
-        if side == "SHORT" and closes[-1] < ema50 and volumes[-1] >= avg_vol * 1.5:
-            return True, "SOL EMA50 + 1.5x Vol OK"
-        return False, "SOL filter not met"
+        vol_ok = avg_vol > 0 and volumes[-1] >= avg_vol * 1.5
+        if side == "LONG" and closes[-1] > ema50 and closes[-1] > closes[-2] and vol_ok:
+            return True, f"{symbol} EMA50 + 1.5x Vol OK"
+        if side == "SHORT" and closes[-1] < ema50 and closes[-1] < closes[-2] and vol_ok:
+            return True, f"{symbol} EMA50 + 1.5x Vol OK"
+        return False, f"{symbol} EMA50 filter not met"
 
     ema9 = calc_ema_list(closes, 9)
     ema21 = calc_ema_list(closes, 21)
@@ -460,7 +453,7 @@ def bot_loop():
 
 @app.route("/")
 def home():
-    return jsonify({"status": "RBXAI 3.0 PRO ONLINE", "balance": f"${virtual_balance:.2f}", "active_trades": len(active_trades)})
+    return jsonify({"status": "RBXAI 3.0 HYBRID PRO ONLINE", "balance": f"${virtual_balance:.2f}", "active_trades": len(active_trades)})
 
 @app.route("/delta-test")
 def delta_test():
@@ -484,7 +477,7 @@ def reset_demo():
 
 @app.route("/telegram-test")
 def telegram_test():
-    ok, detail = send_telegram_alert("✅ <b>RBXAI 3.0 PRO Test Alert!</b>\nTelegram Bot & Render Server Connected!")
+    ok, detail = send_telegram_alert("✅ <b>RBXAI 3.0 HYBRID PRO Test Alert!</b>\nTelegram Bot & Render Server Connected!")
     return jsonify({"ok": ok, "detail": detail, "has_token": bool(TELEGRAM_BOT_TOKEN), "has_chat_id": bool(TELEGRAM_CHAT_ID)})
 
 @app.route("/backtest")
