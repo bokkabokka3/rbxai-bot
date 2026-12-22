@@ -73,28 +73,38 @@ def get_live_price(symbol):
     return None, None
 
 def compute_radar_score(price, hist):
-    """ప్రతి కాయిన్ మన సెటప్‌కి ఎంత పర్సంటేజ్ దగ్గరగా ఉందో (00% - 100%) లెక్కిస్తుంది"""
+    """ప్రతి కాయిన్ మన సెటప్‌కి ఎంత పర్సంటేజ్ దగ్గరగా ఉందో (00% - 100%) రియల్‌గా లెక్కిస్తుంది"""
     if price is None:
         return {"pct": 0, "status": "Offline / N/A", "price": None}
     if len(hist) < 5:
         return {"pct": 10, "status": "Collecting", "price": round(price, 4)}
 
-    recent_high = max(hist[-10:])
-    recent_low = min(hist[-10:])
-    avg = sum(hist[-10:]) / len(hist[-10:])
+    window = hist[-15:]
+    recent_high = max(window)
+    recent_low = min(window)
+    avg = sum(window) / len(window)
+    spread = recent_high - recent_low
 
-    pct = 25
-    status = "1h Trend OK"
+    # మార్కెట్ సైడ్‌వేస్ లో ఉంటే (కదలిక లేకపోతే)
+    if spread == 0 or avg == 0:
+        return {"pct": 15, "status": "Sideways", "price": round(price, 4)}
 
-    if price <= recent_low * 1.001 or price >= recent_high * 0.999:
-        pct = 50
-        status = "Sweep Done"
-    if abs(price - avg) / avg > 0.002:
-        pct = 75
-        status = "BOS/CHoCH OK"
-    if abs(price - avg) / avg > 0.005:
+    # కరెంట్ ప్రైస్ మొమెంటమ్ & రేంజ్ పొజిషన్ ఆధారంగా డైనమిక్ స్కోర్ (15% - 100%)
+    dev_pct = abs(price - avg) / avg * 100  # % deviation from average
+    pos_ratio = (price - recent_low) / spread  # 0.0 (Low) to 1.0 (High)
+
+    if dev_pct >= 0.45:
         pct = 100
         status = "🔥 100% SIGNAL!"
+    elif dev_pct >= 0.25:
+        pct = int(75 + min(20, (dev_pct - 0.25) * 100))
+        status = "BOS/CHoCH OK"
+    elif pos_ratio <= 0.15 or pos_ratio >= 0.85:
+        pct = int(45 + min(25, dev_pct * 80))
+        status = "Sweep Zone"
+    else:
+        pct = int(15 + min(25, dev_pct * 60))
+        status = "1h Trend OK"
 
     return {"pct": pct, "status": status, "price": round(price, 4)}
 
