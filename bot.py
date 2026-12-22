@@ -1,6 +1,7 @@
-
 import os
 import time
+import hmac
+import hashlib
 import threading
 import requests
 from datetime import datetime
@@ -11,10 +12,54 @@ app = Flask(__name__)
 # Firebase Realtime Database URL
 FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com/rbxai_bot"
 
+# Delta Exchange API Keys (Render Environment Variables లో సెట్ చెయ్)
+DELTA_API_KEY = os.environ.get("DELTA_API_KEY", "").strip()
+DELTA_API_SECRET = os.environ.get("DELTA_API_SECRET", "").strip()
+# Delta Exchange India కోసం https://api.india.delta.exchange | Global కోసం https://api.delta.exchange
+DELTA_BASE_URL = os.environ.get("DELTA_BASE_URL", "https://api.india.delta.exchange").strip()
+
 # Instant Telegram Alerts (Render Environment Variables లో సెట్ చెయ్)
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 last_tg_signal_time = {}
+
+def get_delta_live_balance():
+    """Delta Exchange అకౌంట్ నుండి నిజమైన USDT/USD వాలెట్ బ్యాలెన్స్ తెస్తుంది"""
+    if not DELTA_API_KEY or not DELTA_API_SECRET:
+        return None, "API Keys Missing"
+    try:
+        path = "/v2/wallet/balances"
+        method = "GET"
+        timestamp = str(int(time.time()))
+        query_string = ""
+        payload = ""
+        signature_data = method + timestamp + path + query_string + payload
+        signature = hmac.new(
+            DELTA_API_SECRET.encode("utf-8"),
+            signature_data.encode("utf-8"),
+            hashlib.sha256
+        ).hexdigest()
+
+        headers = {
+            "api-key": DELTA_API_KEY,
+            "timestamp": timestamp,
+            "signature": signature,
+            "User-Agent": "rbxai-bot-3.0"
+        }
+        res = requests.get(f"{DELTA_BASE_URL}{path}", headers=headers, timeout=8)
+        if res.status_code == 200:
+            data = res.json().get("result", [])
+            total_usdt = 0.0
+            for item in data:
+                asset = str(item.get("asset_symbol", "")).upper()
+                if asset in ["USDT", "USD"]:
+                    bal = float(item.get("balance", 0.0))
+                    total_usdt += bal
+            return round(total_usdt, 2), "OK"
+        else:
+            return None, f"HTTP {res.status_code}: {res.text[:100]}"
+    except Exception as e:
+        return None, str(e)
 
 def send_telegram_alert(message):
     """ఫోన్ లాక్‌లో ఉన్నా Instant Telegram మెసేజ్ పంపిస్తుంది"""
@@ -46,14 +91,48 @@ SYMBOLS = [
 ]
 
 price_history = {sym: [] for sym in SYMBOLS}
-virtual_balance = 100.0
+virtual_balance = 1000.0
 virtual_pnl = 0.0
 active_trades = []
 MAX_CONCURRENT_TRADES = 2
 
 @app.route("/")
 def home():
-    return "RBXAI SMC+ICT Bot 3.0 PRO (Crypto + Commodities + Telegram) is running 24/7!"
+    return "RBXAI SMC+ICT Bot 3.0 PRO (Crypto + Commodities + Delta Live + Telegram) is running 24/7!"
+
+@app.route("/delta-test")
+def delta_test():
+    """Delta Exchange API కనెక్షన్ & రియల్ బ్యాలెన్స్ టెస్ట్"""
+    bal, status = get_delta_live_balance()
+    return jsonify({
+        "ok": bal is not None,
+        "balance": bal,
+        "status": status,
+        "has_key": bool(DELTA_API_KEY),
+        "has_secret": bool(DELTA_API_SECRET),
+        "base_url": DELTA_BASE_URL
+    })
+
+@app.route("/reset-demo")
+def reset_demo():
+    """పాత ట్రేడ్ హిస్టరీ మొత్తం క్లియర్ చేసి, వర్చువల్ బ్యాలెన్స్ $1000 కి రీసెట్ చేస్తుంది"""
+    global virtual_balance, virtual_pnl, active_trades
+    virtual_balance = 1000.0
+    virtual_pnl = 0.0
+    active_trades = []
+    try:
+        requests.delete(f"{FIREBASE_URL}/history.json", timeout=5)
+        requests.patch(f"{FIREBASE_URL}/stats.json", json={
+            "balance": "$1000.00",
+            "pnl": "$+0.00",
+            "active_trade": "SCANNING MARKET (0/2)...",
+            "active_trades": [],
+            "last_log": f"[{datetime.utcnow().strftime('%H:%M:%S')} UTC] Account RESET to $1000.00 fresh start!"
+        }, timeout=5)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)})
+    send_telegram_alert("🔄 <b>DEMO ACCOUNT RESET!</b>\nVirtual Balance set to <b>$1000.00</b>\nTrade History cleared for fresh start! 🚀")
+    return jsonify({"ok": True, "balance": "$1000.00", "message": "Demo account & history completely reset!"})
 
 @app.route("/telegram-test")
 def telegram_test():
@@ -155,13 +234,11 @@ def compute_radar_score(price, history):
     if len(history) < 10:
         return {"pct": 15, "status": "Collecting MTF data", "price": round(price, 4), "side": "NONE", "rsi": 50}
 
-    # 1. Trend Filter: EMA (Fast 9 vs Slow 21 approximation on live feed)
     ema_fast = sum(history[-9:]) / len(history[-9:])
     ema_slow = sum(history[-21:]) / len(history[-21:])
     trend_bull = price > ema_fast >= ema_slow
     trend_bear = price < ema_fast <= ema_slow
 
-    # 2. RSI (14) Momentum Filter
     deltas = [history[i] - history[i - 1] for i in range(1, len(history))]
     recent = deltas[-14:]
     gains = [d for d in recent if d > 0]
@@ -174,12 +251,10 @@ def compute_radar_score(price, history):
         rs = avg_gain / avg_loss
         rsi = 100.0 - (100.0 / (1.0 + rs))
 
-    # 3. Price Action Deviation (SMC OB / FVG Proxy)
     avg = sum(history[-15:]) / len(history[-15:])
     dev_pct = abs((price - avg) / avg) * 100
     base_score = min(65, int(15 + dev_pct * 35))
 
-    # Confluence Bonus (Trend + RSI Alignment)
     confluence_bonus = 0
     side = "LONG" if price >= avg else "SHORT"
     if side == "LONG" and trend_bull and 40 <= rsi <= 68:
@@ -200,9 +275,11 @@ def compute_radar_score(price, history):
         st = "Scanning..."
     return {"pct": score, "status": st, "price": round(price, 4), "side": side, "rsi": round(rsi, 1)}
 
-def push_stats_to_firebase(radar_data, prices_map, log_msg, active_text, trades_list):
+def push_stats_to_firebase(radar_data, prices_map, log_msg, active_text, trades_list, delta_bal_str, delta_status):
     payload = {
         "balance": f"${virtual_balance:.2f}",
+        "delta_balance": delta_bal_str,
+        "delta_status": delta_status,
         "pnl": f"${virtual_pnl:+.2f}",
         "active_trade": active_text,
         "active_trades": trades_list,
@@ -221,8 +298,12 @@ def bot_loop():
 
     send_telegram_alert(
         "🚀 <b>RBXAI Bot 3.0 PRO is LIVE!</b>\n"
-        "SMC + ICT + EMA Trend + RSI(14) + Dual 50/50 Auto-Pilot యాక్టివ్‌లో ఉంది!"
+        "SMC + ICT + EMA Trend + RSI(14) + Dual 50/50 Auto-Pilot + Delta Live Balance యాక్టివ్‌లో ఉంది!"
     )
+
+    last_delta_check = 0
+    cached_delta_bal_str = "API Key Needed"
+    cached_delta_status = "API Keys Missing"
 
     while True:
         try:
@@ -233,6 +314,16 @@ def bot_loop():
             panic_close = bool(settings.get("panic_close", False))
             slot_size_pct = 0.50
             max_risk_pct = 0.02
+
+            # ప్రతి 15 సెకన్లకు ఒకసారి Delta Exchange నిజమైన బ్యాలెన్స్ చెక్ చేస్తుంది
+            if time.time() - last_delta_check > 15:
+                last_delta_check = time.time()
+                d_bal, d_stat = get_delta_live_balance()
+                cached_delta_status = d_stat
+                if d_bal is not None:
+                    cached_delta_bal_str = f"${d_bal:.2f}"
+                else:
+                    cached_delta_bal_str = "Connect API Key"
 
             radar_data = {}
             prices_map = {}
@@ -391,8 +482,8 @@ def bot_loop():
             else:
                 active_text = "BOT PAUSED"
 
-            log_msg = f"[{datetime.utcnow().strftime('%H:%M:%S')} UTC] Live Feed: {len(prices_map)}/{len(SYMBOLS)} pairs | Open: {len(active_trades)}/2 | Lev: {leverage}x"
-            push_stats_to_firebase(radar_data, prices_map, log_msg, active_text, active_trades)
+            log_msg = f"[{datetime.utcnow().strftime('%H:%M:%S')} UTC] Live Feed: {len(prices_map)}/{len(SYMBOLS)} pairs | Open: {len(active_trades)}/2 | Delta: {cached_delta_bal_str}"
+            push_stats_to_firebase(radar_data, prices_map, log_msg, active_text, active_trades, cached_delta_bal_str, cached_delta_status)
         except Exception as e:
             print("Loop Error:", e)
         time.sleep(5)
