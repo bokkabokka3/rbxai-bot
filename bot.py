@@ -96,18 +96,16 @@ def analyze_symbol(symbol):
     ema9_15 = calc_ema(c15, 9)
     ema21_15 = calc_ema(c15, 21)
 
-    o5 = [float(x[1]) for x in k5]
     h5 = [float(x[2]) for x in k5]
     l5 = [float(x[3]) for x in k5]
     c5 = [float(x[4]) for x in k5]
     v5 = [float(x[5]) for x in k5]
 
-    ema200_5 = calc_ema(c5, 200)
     ema9_5 = calc_ema(c5, 9)
     ema21_5 = calc_ema(c5, 21)
     rsi5 = calc_rsi(c5, 14)
 
-    i, prev = len(c5) - 1, len(c5) - 2
+    i = len(c5) - 1
     price = c5[i]
     rsi = rsi5[i]
 
@@ -149,7 +147,6 @@ def analyze_symbol(symbol):
         if v5[i] > (sum(v5[i-15:i]) / 15.0):
             radar_pct += 9
     else:
-        # సైడ్‌వేస్ మార్కెట్‌లో కూడా చిన్న మూవ్‌మెంట్‌కి లైవ్‌గా మారుతుంది
         radar_pct += min(int(ema_gap * 5000), 25)
         if 45 <= rsi <= 55:
             radar_pct += 5
@@ -176,10 +173,9 @@ def analyze_symbol(symbol):
 
 
 def run_bot():
-    global bot_mode, current_day, daily_start_equity
+    global bot_mode
     log("RBXAI v4.0 Hybrid + Live Radar Synced Started...")
     while True:
-        # Firebase నుండి LIVE/PAPER మోడ్ చెక్ చేస్తుంది
         ctrl = firebase_get("bot_control")
         if isinstance(ctrl, dict):
             bot_mode = ctrl.get("mode", bot_mode)
@@ -198,18 +194,19 @@ def run_bot():
                 "dir": info["direction"]
             })
 
-        # ఎక్కువ పర్సంటేజ్ ఉన్న కాయిన్‌ని ఆటోమేటిక్‌గా టాప్‌లో పెడుతుంది (Auto-Sort)
-        radar_list.sort(key=lambda x: x["pct"], reverse=True)
+        if radar_list:
+            radar_list.sort(key=lambda x: x["pct"], reverse=True)
+            firebase_patch("bot_status", {
+                "mode": bot_mode,
+                "equity": round(equity, 2),
+                "version": "v4.0",
+                "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S"),
+                "radar": radar_list
+            })
+            log(f"[{bot_mode}] Top Radar: {radar_list[0]['coin']} {radar_list[0]['pct']}% | Updated {len(radar_list)} coins")
+        else:
+            log(f"[{bot_mode}] Radar fetch empty, retrying in {CHECK_INTERVAL_SEC}s...")
 
-        firebase_patch("bot_status", {
-            "mode": bot_mode,
-            "equity": round(equity, 2),
-            "version": "v4.0",
-            "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S"),
-            "radar": radar_list
-        })
-
-        log(f"[{bot_mode}] Top Radar: {radar_list[0]['coin']} {radar_list[0]['pct']}% | Updated {len(radar_list)} coins")
         time.sleep(CHECK_INTERVAL_SEC)
 
 
