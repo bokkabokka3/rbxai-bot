@@ -177,7 +177,26 @@
       </div>
     </section>
 
-    <!-- LIVE SMC RADAR WITH FILTER TABS -->
+    <!-- TOP GAINERS & LOSERS (24H) -->
+    <section class="card p-4 space-y-3">
+      <h2 class="text-xs font-bold tracking-wider uppercase text-sky-400">📊 Top Gainers & Losers (24h)</h2>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="subcard p-2.5 space-y-1.5">
+          <div class="text-[10px] font-bold text-emerald-400 uppercase">🔥 Top Gainers</div>
+          <div id="gainersList" class="space-y-1 text-[11px]">
+            <div class="text-gray-500">Loading...</div>
+          </div>
+        </div>
+        <div class="subcard p-2.5 space-y-1.5">
+          <div class="text-[10px] font-bold text-rose-400 uppercase">❄️ Top Losers</div>
+          <div id="losersList" class="space-y-1 text-[11px]">
+            <div class="text-gray-500">Loading...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE SMC RADAR WITH PRICE, 24H % & FILTER TABS -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between">
         <h2 class="text-xs font-bold tracking-wider uppercase text-purple-400">🎯 Live SMC Confidence Radar</h2>
@@ -440,8 +459,36 @@
       const container = document.getElementById("radarContainer");
       if (!radarObj || typeof radarObj !== "object") return;
       latestRadarData = radarObj;
-      let list = Object.entries(radarObj).map(([sym, val]) => ({ sym, ...val }));
+      let allList = Object.entries(radarObj).map(([sym, val]) => ({ sym, ...val }));
 
+      // Top Gainers & Top Losers (24h % Change)
+      const byChange = allList.slice().sort((a, b) => (Number(b.change_pct || 0)) - (Number(a.change_pct || 0)));
+      const gainers = byChange.slice(0, 3);
+      const losers = byChange.slice(-3).reverse();
+
+      const gainEl = document.getElementById("gainersList");
+      const loseEl = document.getElementById("losersList");
+      if (gainEl) {
+        gainEl.innerHTML = gainers.map(g => {
+          const ch = Number(g.change_pct || 0);
+          return `<div class="flex justify-between">
+            <span class="font-bold text-white">${g.sym.replace("USDT", "")}</span>
+            <span class="font-bold ${ch >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span>
+          </div>`;
+        }).join("");
+      }
+      if (loseEl) {
+        loseEl.innerHTML = losers.map(l => {
+          const ch = Number(l.change_pct || 0);
+          return `<div class="flex justify-between">
+            <span class="font-bold text-white">${l.sym.replace("USDT", "")}</span>
+            <span class="font-bold ${ch >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span>
+          </div>`;
+        }).join("");
+      }
+
+      // Radar Filter
+      let list = allList;
       if (radarFilter === "CRYPTO") {
         list = list.filter(x => x.type === "CRYPTO" || x.sym.endsWith("USDT"));
       } else if (radarFilter === "COMMODITY") {
@@ -453,6 +500,8 @@
 
       container.innerHTML = list.map(item => {
         const pct = item.pct || 0;
+        const ch = Number(item.change_pct || 0);
+        const chColor = ch >= 0 ? "text-emerald-400" : "text-rose-400";
         const barColor = pct >= minRad ? "bg-emerald-500" : (pct >= 50 ? "bg-amber-400" : "bg-sky-500");
         const dirColor = item.dir === "LONG" ? "text-emerald-400" : (item.dir === "SHORT" ? "text-rose-400" : "text-gray-400");
         const displayName = item.sym.replace("USDT", "");
@@ -464,7 +513,11 @@
                 <span class="text-[10px] font-semibold ${dirColor} shrink-0">${item.dir || "WAIT"}</span>
                 <span class="text-[9px] text-gray-400 truncate">${item.status || ""}</span>
               </div>
-              <span class="font-extrabold text-white shrink-0">${pct}%</span>
+              <div class="text-right shrink-0">
+                <span class="font-extrabold text-white">$${item.price || "-"}</span>
+                <span class="text-[10px] font-bold ${chColor} ml-1">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span>
+                <span class="text-[10px] text-gray-300 ml-1">(${pct}%)</span>
+              </div>
             </div>
             <div class="w-full h-1.5 bg-[#1b222c] rounded-full overflow-hidden">
               <div class="h-full ${barColor} rounded-full transition-all duration-300" style="width:${pct}%"></div>
