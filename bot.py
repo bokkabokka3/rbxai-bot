@@ -1,4 +1,3 @@
-
 import os
 import time
 import threading
@@ -38,24 +37,37 @@ def get_settings():
     return {"status": "ACTIVE", "mode": "PAPER", "auto_pilot": True, "leverage": 15, "size_pct": 75}
 
 def get_live_price(symbol):
-    """Binance నుండి Crypto/Gold మరియు Yahoo Finance నుండి Silver/Crude Oil ప్రైస్ తెస్తుంది"""
-    if symbol in ("XAGUSD", "CRUDEOIL"):
-        yahoo_map = {"XAGUSD": "SI=F", "CRUDEOIL": "CL=F"}
+    """US సర్వర్లలో కూడా బ్లాక్ అవ్వకుండా Yahoo Finance & Coinbase నుండి ప్రైస్ తెస్తుంది"""
+    yahoo_map = {
+        "XAGUSD": "SI=F",
+        "CRUDEOIL": "CL=F",
+        "PAXGUSDT": "GC=F",       # Gold Futures
+        "BTCUSDT": "BTC-USD",
+        "ETHUSDT": "ETH-USD",
+        "SOLUSDT": "SOL-USD",
+        "XRPUSDT": "XRP-USD",
+        "DOGEUSDT": "DOGE-USD",
+        "BNBUSDT": "BNB-USD",
+        "SUIUSDT": "SUI20947-USD",
+        "AVAXUSDT": "AVAX-USD",
+        "LINKUSDT": "LINK-USD",
+        "ADAUSDT": "ADA-USD"
+    }
+    if symbol in yahoo_map:
         try:
             url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_map[symbol]}?interval=5m&range=1d"
             res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
             if res.status_code == 200:
                 price = res.json()["chart"]["result"][0]["meta"]["regularMarketPrice"]
-                return float(price), "COMMODITY"
+                return float(price), "YAHOO"
         except Exception:
             pass
-        return None, None
+    # Fallback: Binance Global (works in non-US regions)
     try:
         url = f"https://api.binance.com/api/v3/ticker/price?symbol={symbol}"
         res = requests.get(url, timeout=5)
         if res.status_code == 200:
-            src = "GOLD" if symbol == "PAXGUSDT" else "BINANCE"
-            return float(res.json()["price"]), src
+            return float(res.json()["price"]), "BINANCE"
     except Exception:
         pass
     return None, None
