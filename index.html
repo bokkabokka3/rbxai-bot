@@ -177,6 +177,17 @@
       </div>
     </section>
 
+    <!-- LIVE TRADINGVIEW CHART -->
+    <section class="card p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-bold tracking-wider uppercase text-sky-400">📈 Live Market Chart</h2>
+        <span id="chartPairLabel" class="text-[10px] font-bold text-amber-400">GOLD</span>
+      </div>
+      <div class="rounded-xl overflow-hidden border border-[#222a35]" style="height: 360px;">
+        <div id="tv_chart_container" style="height: 100%; width: 100%;"></div>
+      </div>
+    </section>
+
     <!-- TOP GAINERS & LOSERS (24H) -->
     <section class="card p-4 space-y-3">
       <h2 class="text-xs font-bold tracking-wider uppercase text-sky-400">📊 Top Gainers & Losers (24h)</h2>
@@ -407,6 +418,27 @@
           }
         }
       });
+    }
+
+    function loadLiveChart(sym) {
+      let tvSym = "BINANCE:" + sym;
+      if (sym === "GOLD") tvSym = "OANDA:XAUUSD";
+      else if (sym === "SILVER") tvSym = "OANDA:XAGUSD";
+      else if (sym === "CRUDEOIL") tvSym = "TVC:USOIL";
+
+      const labelEl = document.getElementById("chartPairLabel");
+      if (labelEl) labelEl.textContent = sym;
+
+      const container = document.getElementById("tv_chart_container");
+      if (!container) return;
+      container.innerHTML = "";
+
+      const iframe = document.createElement("iframe");
+      iframe.style.width = "100%";
+      iframe.style.height = "100%";
+      iframe.style.border = "0";
+      iframe.src = `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(tvSym)}&interval=5&theme=dark&style=1&timezone=Asia%2FKolkata&withdateranges=1&hide_side_toolbar=1&allow_symbol_change=1`;
+      container.appendChild(iframe);
     }
 
     function getTradingViewUrl(sym) {
@@ -674,6 +706,11 @@
     }
 
     initChart();
+    const symSelect = document.getElementById("manualSymbol");
+    if (symSelect) {
+      symSelect.addEventListener("change", (e) => loadLiveChart(e.target.value));
+      loadLiveChart(symSelect.value);
+    }
     updateSessions();
     setInterval(updateSessions, 1000);
     syncAll();
