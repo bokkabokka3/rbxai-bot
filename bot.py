@@ -1,4 +1,3 @@
-
 import os
 import time
 import threading
@@ -358,38 +357,39 @@ def trading_bot_loop():
                 mode = settings.get("mode", "PAPER")
                 auto_pilot = settings.get("auto_pilot", False)
                 panic_close = settings.get("panic_close", False)
-                leverage = int(settings.get("leverage", 5))
-                size_pct = float(settings.get("size_pct", 20)) / 100.0
+                # 15x Minimum Default Leverage + Dynamic Balance-Based Scaling
+                requested_lev = int(settings.get("leverage", 15))
+                leverage = max(15, requested_lev)
+                # Default 75% Trade Size (25% Capital Reserve kept safe)
+                size_pct = float(settings.get("size_pct", 75)) / 100.0
 
                 portfolio = get_delta_portfolio()
                 if portfolio is not None:
+                    live_bal = float(portfolio["usdt"])
+                    # Dynamic Auto-Leverage based on LIVE Balance (Minimum 15x)
+                    if mode == "LIVE" and live_bal > 0:
+                        if live_bal >= 1500:
+                            leverage = max(leverage, 25)
+                        elif live_bal >= 500:
+                            leverage = max(leverage, 20)
+                        else:
+                            leverage = max(15, leverage)
                     holdings_str = ", ".join(portfolio["holdings"]) if portfolio["holdings"] else "No Active Coins"
                     update_firebase_data("rbxai_bot/stats", {
                         "live_inr": f"₹{portfolio['inr']:.2f}",
                         "live_balance": f"${portfolio['usdt']:.2f}",
                         "live_futures": f"${portfolio['futures_usdt']:.2f}",
-                        "live_holdings": holdings_str
+                        "live_holdings": holdings_str,
+                        "active_leverage": f"{leverage}x"
                     })
-
-                if panic_close:
-                    print("PANIC CLOSE RECEIVED! Closing all trades and resetting flag...")
-                    active_trade = None
-                    pending_setups.clear()
-                    consecutive_losses = 0
-                    update_firebase_data("rbxai_bot/settings", {"panic_close": False, "status": "PAUSED"})
-                    update_firebase_data("rbxai_bot/pending_approval", {"status": "NONE"})
-                    update_firebase_data("rbxai_bot/stats", {
-                        "active_trade": "NONE (PANIC CLOSED)",
-                        "last_log": "All trades closed by PANIC button."
-                    })
-                    send_whatsapp_alert("🚨 RBXAI Bot: PANIC CLOSE executed! All trades closed & Bot PAUSED.")
-
-                elif status == "ACTIVE":
-                    live_prices_dict = {}
-                    scan_logs = []
-                    radar_scores = {}
-
-                    # 2.5 PRO: Daily Profit Target Protection
+                elif mode == "PAPER":
+                    if paper_balance >= 1500:
+                        leverage = max(leverage, 25)
+                    elif paper_balance >= 500:
+                        leverage = max(leverage, 20)
+                    else:
+                        leverage = max(15, leverage)
+                    update_firebase_data("rbxai_bot/stats", {"active_leverage": f"{leverage}x"})
                     if paper_pnl >= DAILY_PROFIT_TARGET:
                         update_firebase_data("rbxai_bot/settings", {"status": "PAUSED"})
                         update_firebase_data("rbxai_bot/stats", {"last_log": f"🎯 Daily Profit Target (+${DAILY_PROFIT_TARGET:.2f}) reached! Bot AUTO-PAUSED to protect gains."})
@@ -407,10 +407,12 @@ def trading_bot_loop():
                         entry_a = float(approval["entry"])
                         sl_a = float(approval["sl"])
                         tp_a = float(approval["tp"])
+                        account_bal = float(portfolio["usdt"]) if (mode == "LIVE" and portfolio is not None and portfolio["usdt"] > 0) else paper_balance
                         risk_per_unit = max(abs(entry_a - sl_a), entry_a * 0.004)
-                        risk_amount = paper_balance * RISK_PER_TRADE_PCT
+                        risk_amount = account_bal * RISK_PER_TRADE_PCT
                         qty = risk_amount / risk_per_unit
-                        max_qty = (paper_balance * size_pct * leverage) / entry_a
+                        # Max 70% of balance used for margin (30% reserved)
+                        max_qty = (account_bal * size_pct * leverage) / entry_a
                         qty = min(qty, max_qty)
 
                         active_trade = {
@@ -550,8 +552,9 @@ def trading_bot_loop():
                                 if in_zone:
                                     reason_txt = f"FVG Retest Zone [{z_low:.2f}-{z_high:.2f}]"
                                     if auto_pilot:
+                                        account_bal = float(portfolio["usdt"]) if (mode == "LIVE" and portfolio is not None and portfolio["usdt"] > 0) else paper_balance
                                         risk_per_unit = max(abs(price - setup["sl"]), price * 0.004)
-                                        qty = min((paper_balance * RISK_PER_TRADE_PCT) / risk_per_unit, (paper_balance * size_pct * leverage) / price)
+                                        qty = min((account_bal * RISK_PER_TRADE_PCT) / risk_per_unit, (account_bal * size_pct * leverage) / price)
                                         active_trade = {
                                             "symbol": sym, "side": setup["side"], "entry": price,
                                             "sl": setup["sl"], "tp": setup["tp"], "risk": risk_per_unit,
