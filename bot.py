@@ -9,11 +9,12 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v6.0 PRO — INSTITUTIONAL SMC + ICT + COINDCX FUTURES API
+#   RBXAI v6.0 PRO — INSTITUTIONAL SMC + ICT + COINDCX FUTURES + GOLD
 # =====================================================================
 SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
-    "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT"
+    "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT",
+    "PAXGUSDT"  # Gold (Commodity Tracker)
 ]
 START_EQUITY = 1000.0          # $1000 నుండి ఫ్రెష్ స్టార్ట్
 LEVERAGE = 15
@@ -303,9 +304,10 @@ def analyze_smc_pro(symbol, btc_bias, in_kz):
             tags.append("KZ")
         status = "SMC " + "+".join(tags[:3]) if tags else "15m Bear Bias"
 
+    # BTC Guard applies to crypto altcoins, not Gold (PAXGUSDT)
     btc_blocked = (
-        (symbol != "BTCUSDT" and direction == "LONG" and btc_bias == "BEAR_DUMP") or
-        (symbol != "BTCUSDT" and direction == "SHORT" and btc_bias == "BULL_PUMP")
+        (symbol not in ("BTCUSDT", "PAXGUSDT") and direction == "LONG" and btc_bias == "BEAR_DUMP") or
+        (symbol not in ("BTCUSDT", "PAXGUSDT") and direction == "SHORT" and btc_bias == "BULL_PUMP")
     )
     if btc_blocked:
         radar_pct = min(radar_pct, 45)
@@ -347,7 +349,6 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
     margin = round(equity * (SIZE_PCT / 100.0), 2)
     qty = round((margin * LEVERAGE) / entry_price, 4)
 
-    # LIVE మోడ్‌లో మాత్రమే CoinDCX కి ఆర్డర్ వెళ్తుంది
     if bot_mode == "LIVE":
         place_coindcx_order(sym, side, qty, LEVERAGE)
 
@@ -365,7 +366,7 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
         "margin": margin,
         "qty": qty,
     }
-    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | Qty: {qty} | TP: ${tp_price} | SL: ${sl_price} ({reason})")
+    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | Qty: {qty} | TP: ${tp_price} \vert{} SL:${sl_price} ({reason})")
     send_telegram(
         f"🧠 <b>SMC PRO [{bot_mode}] {side} SIGNAL</b>\n"
         f"Pair: <b>{sym}</b> ({LEVERAGE}x)\n"
@@ -382,7 +383,6 @@ def close_trade(sym, exit_price, reason):
     if not t:
         return
 
-    # LIVE మోడ్‌లో ఆపోజిట్ మార్కెట్ ఆర్డర్ ద్వారా పొజిషన్ క్లోజ్
     if bot_mode == "LIVE":
         opp_side = "SHORT" if t["side"] == "LONG" else "LONG"
         place_coindcx_order(sym, opp_side, t.get("qty", 0), LEVERAGE)
@@ -401,7 +401,7 @@ def close_trade(sym, exit_price, reason):
     })
     if reason == "SL HIT":
         cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
-    log(f"CLOSE [{bot_mode}] {t['side']} {sym} @ ${exit_price} | {reason} | PnL: {pnl_sign}${abs(pnl):.2f} | Equity: ${equity:.2f}")
+    log(f"CLOSE [{bot_mode}] {t['side']} {sym} @ ${exit_price} | {reason} | PnL: {pnl_sign}${abs(pnl):.2f} \vert{} Equity:${equity:.2f}")
     send_telegram(
         f"🔔 <b>TRADE CLOSED ({reason})</b>\n"
         f"Pair: <b>{sym}</b> ({t['side']})\n"
@@ -442,9 +442,9 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global equity, bot_status, bot_mode, auto_pilot, current_day, daily_start_equity
-    log("RBXAI v6.0 PRO + CoinDCX Futures API Started...")
+    log("RBXAI v6.0 PRO + CoinDCX API + Gold (PAXGUSDT) Started...")
     send_telegram(
-        "🧠 <b>RBXAI v6.0 PRO + CoinDCX API Started!</b>\n"
+        "🧠 <b>RBXAI v6.0 PRO + Gold (PAXGUSDT) Started!</b>\n"
         "Mode: <b>PAPER</b> (Safe Default)\n"
         "Start Balance: <b>$1000.00</b>"
     )
@@ -534,7 +534,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v6.0 PRO + CoinDCX API Running!")
+        self.wfile.write(b"RBXAI v6.0 PRO + CoinDCX + Gold Running!")
 
     def log_message(self, format, *args):
         return
