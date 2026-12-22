@@ -222,6 +222,28 @@
             </div>
         </section>
 
+        <!-- Commodities Section (Gold, Silver, Crude Oil) -->
+        <section class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+                <h2 class="text-xs font-bold text-amber-400 uppercase tracking-wider">🪙 Commodities (Gold, Silver, Oil)</h2>
+                <span class="text-[11px] text-slate-500">Live Scanner</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2.5">
+                <div class="glass-card rounded-xl p-3 text-left border-amber-500/20">
+                    <div class="text-xs font-bold text-amber-300">GOLD (XAU)</div>
+                    <div id="price-PAXGUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
+                </div>
+                <div class="glass-card rounded-xl p-3 text-left border-slate-500/30">
+                    <div class="text-xs font-bold text-slate-200">SILVER (XAG)</div>
+                    <div id="price-XAGUSD" class="text-[11px] font-semibold text-sky-400 mt-1">Syncing...</div>
+                </div>
+                <div class="glass-card rounded-xl p-3 text-left border-orange-500/20">
+                    <div class="text-xs font-bold text-orange-300">CRUDE OIL</div>
+                    <div id="price-CRUDEOIL" class="text-[11px] font-semibold text-sky-400 mt-1">Syncing...</div>
+                </div>
+            </div>
+        </section>
+
         <!-- 2.5 PRO: Live Signal Confidence Radar -->
         <section class="glass-card rounded-2xl p-4 shadow-xl">
             <div class="flex items-center justify-between mb-3">
@@ -470,25 +492,35 @@
 
                     document.getElementById("activeTradeText").textContent = stats.active_trade || "SCANNING MARKET...";
                     document.getElementById("botLogBox").textContent = stats.last_log || "Waiting for live bot scan data...";
-                    const levBadge = document.getElementById("activeLevBadge");
-                    if (levBadge && stats.active_leverage) {
-                        levBadge.textContent = stats.active_leverage;
-                    }
-
-                    // 2.5 PRO: Live Signal Confidence Radar Render
+                    // 2.5 PRO: Live Signal Confidence Radar Render (00% - 100% with Progress Bar)
                     const radarGrid = document.getElementById("radarGrid");
                     if (radarGrid && stats.radar) {
-                        const entries = Object.entries(stats.radar);
+                        const entries = Object.entries(stats.radar).sort((a, b) => (b[1].pct || 0) - (a[1].pct || 0));
                         radarGrid.innerHTML = entries.map(([sym, info]) => {
-                            const pct = info.pct || 0;
-                            const badgeCls = pct >= 75 ? "text-amber-400 border-amber-500/40 bg-amber-500/10" : "text-sky-400 border-slate-700 bg-slate-800/50";
+                            const pct = Math.max(0, Math.min(100, parseInt(info.pct || 0)));
+                            const pctLabel = pct < 10 ? `0${pct}%` : `${pct}%`;
+                            const isReady = pct >= 100;
+                            const isClose = pct >= 75 && pct < 100;
+                            const cardCls = isReady
+                                ? "bg-emerald-500/15 border-emerald-400 shadow-lg shadow-emerald-500/20 animate-pulse"
+                                : (isClose ? "bg-[#0b0e14] border-amber-500/50" : "bg-[#0b0e14] border-slate-800/80");
+                            const badgeCls = isReady
+                                ? "text-emerald-300 border-emerald-400 bg-emerald-500/20"
+                                : (isClose ? "text-amber-400 border-amber-500/40 bg-amber-500/10" : "text-sky-400 border-slate-700 bg-slate-800/50");
+                            const barCls = isReady ? "bg-emerald-400" : (isClose ? "bg-amber-400" : (pct >= 25 ? "bg-sky-400" : "bg-slate-600"));
+                            const cleanName = sym.replace("USDT", "").replace("PAXG", "GOLD").replace("XAGUSD", "SILVER").replace("CRUDEOIL", "OIL");
                             return `
-                                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80 flex items-center justify-between">
-                                    <div>
-                                        <div class="font-bold text-white">${sym.replace("USDT","")}</div>
-                                        <div class="text-[10px] text-slate-400">${info.status}</div>
+                                <div class="rounded-xl p-2.5 border ${cardCls} space-y-1.5 transition-all">
+                                    <div class="flex items-center justify-between">
+                                        <div class="min-w-0">
+                                            <div class="font-bold text-white truncate">${cleanName}</div>
+                                            <div class="text-[10px] text-slate-400 truncate">${info.status || "Scanning..."}</div>
+                                        </div>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${badgeCls}">${pctLabel}</span>
                                     </div>
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${badgeCls}">${pct}%</span>
+                                    <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                        <div class="h-full ${barCls} transition-all duration-500" style="width: ${pct}%"></div>
+                                    </div>
                                 </div>
                             `;
                         }).join("");
@@ -564,7 +596,7 @@
         }
 
         async function fetchDirectCryptoPrices() {
-            const symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT", "ADAUSDT"];
+            const symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT", "ADAUSDT", "PAXGUSDT"];
             for (const sym of symbols) {
                 try {
                     const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${sym}`);
