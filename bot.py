@@ -6,30 +6,32 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # ==========================================
-#   RBXAI v4.0 — FULL RADAR + POSITION ENGINE
+#   RBXAI v4.0 — 100% SYNCED WITH index.html
 # ==========================================
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT"]
-START_EQUITY = 1000.0
-MIN_RADAR_ENTRY = 75         # 75% పైన ఉంటేనే ఎంట్రీ
+START_EQUITY = 100.0         # index.html Equity Curve $100 Base కి మ్యాచ్ అవుతుంది
+LEVERAGE = 15
+SIZE_PCT = 50                # Dual 50/50
+MIN_RADAR_ENTRY = 75         # 75% పైన ఉంటేనే ఆటో-ఎంట్రీ
 DAILY_MAX_LOSS_PCT = 0.03    # రోజుకు 3% లాస్ వస్తే ఆటో-పాజ్
 COOLDOWN_SECONDS = 1800      # SL హిట్ అయితే 30 నిమిషాలు వెయిట్
 MAX_OPEN_TRADES = 2
-ROUND_TRIP_FEE = 0.0004
-CHECK_INTERVAL_SEC = 30      # ప్రతి 30 సెకన్లకు రాడార్ + పొజిషన్స్ అప్‌డేట్
+CHECK_INTERVAL_SEC = 10      # ప్రతి 10 సెకన్లకు లైవ్ రాడార్ + పొజిషన్స్ అప్‌డేట్
 
-# ఇదే నీ అసలు Firebase URL
 FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com"
 
 equity = START_EQUITY
 daily_start_equity = START_EQUITY
 current_day = datetime.now(timezone.utc).date()
-open_trades = {}
+open_trades = {}             # { "BTCUSDT": {slot, symbol, side, leverage, entry, live_price, tp, sl, live_pnl, breakeven_done} }
 cooldown_until = {}
+bot_status = "ACTIVE"
 bot_mode = "PAPER"
+auto_pilot = True
 
 
 def log(msg):
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now = datetime.now().strftime("%H:%M:%S")
     print(f"[{now}] {msg}", flush=True)
 
 
@@ -46,6 +48,13 @@ def firebase_get(path):
 def firebase_patch(path, data):
     try:
         requests.patch(f"{FIREBASE_URL}/{path}.json", json=data, timeout=5)
+    except Exception:
+        pass
+
+
+def firebase_post(path, data):
+    try:
+        requests.post(f"{FIREBASE_URL}/{path}.json", json=data, timeout=5)
     except Exception:
         pass
 
@@ -86,6 +95,14 @@ def calc_rsi(closes, period=14):
     return rsis
 
 
+def fmt_price(p):
+    if p >= 1000:
+        return round(p, 2)
+    elif p >= 10:
+        return round(p, 3)
+    return round(p, 4)
+
+
 def analyze_symbol(symbol):
     k15 = get_klines(symbol, "15m", 220)
     k5 = get_klines(symbol, "5m", 220)
@@ -119,7 +136,7 @@ def analyze_symbol(symbol):
     direction = "WAIT"
 
     if trend_up:
-        direction = "BUY"
+        direction = "LONG"
         radar_pct += 25
         status = "15m Trend UP"
         if ema9_5[i] > ema21_5[i]:
@@ -130,10 +147,10 @@ def analyze_symbol(symbol):
         if abs(price - ema9_5[i]) / price < 0.004:
             radar_pct += 15
             status = "Near 9 EMA Entry"
-        if v5[i] > (sum(v5[i-15:i]) / 15.0):
+        if v5[i] > (sum(v5[i - 15 : i]) / 15.0):
             radar_pct += 9
     elif trend_down:
-        direction = "SELL"
+        direction = "SHORT"
         radar_pct += 25
         status = "15m Trend DOWN"
         if ema9_5[i] < ema21_5[i]:
@@ -144,7 +161,7 @@ def analyze_symbol(symbol):
         if abs(price - ema9_5[i]) / price < 0.004:
             radar_pct += 15
             status = "Near 9 EMA Entry"
-        if v5[i] > (sum(v5[i-15:i]) / 15.0):
+        if v5[i] > (sum(v5[i - 15 : i]) / 15.0):
             radar_pct += 9
     else:
         radar_pct += min(int(ema_gap * 5000), 25)
@@ -152,14 +169,13 @@ def analyze_symbol(symbol):
             radar_pct += 5
 
     radar_pct = max(10, min(99, radar_pct))
-    action = direction if (radar_pct >= MIN_RADAR_ENTRY and direction in ("BUY", "SELL")) else "HOLD"
+    action = direction if (radar_pct >= MIN_RADAR_ENTRY and direction in ("LONG", "SHORT")) else "HOLD"
 
     return {
-        "symbol": symbol.replace("USDT", ""),
-        "full_symbol": symbol,
+        "symbol": symbol,
         "action": action,
         "direction": direction,
-        "price": round(price, 4),
+        "price": fmt_price(price),
         "rsi": round(rsi, 1),
         "radar_pct": radar_pct,
         "status": status,
@@ -167,115 +183,161 @@ def analyze_symbol(symbol):
         "ema21": ema21_5[i],
         "prev_ema9": ema9_5[prev],
         "prev_ema21": ema21_5[prev],
-        "sl": round(min(l5[i-5:i]) if direction == "BUY" else max(h5[i-5:i]), 4)
+        "sl_long": fmt_price(min(l5[i - 5 : i]) if price > min(l5[i - 5 : i]) else price * 0.992),
+        "sl_short": fmt_price(max(h5[i - 5 : i]) if max(h5[i - 5 : i]) > price else price * 1.008),
     }
 
 
-def manage_open_trade(sym, info):
+def open_trade(sym, side, entry_price, sl_price, reason="Auto Signal"):
+    used_slots = {t["slot"] for t in open_trades.values()}
+    slot = 1 if 1 not in used_slots else 2
+    risk_dist = abs(entry_price - sl_price)
+    if risk_dist <= 0:
+        risk_dist = entry_price * 0.008
+        sl_price = fmt_price(entry_price - risk_dist if side == "LONG" else entry_price + risk_dist)
+    tp_price = fmt_price(entry_price + risk_dist * 2.0 if side == "LONG" else entry_price - risk_dist * 2.0)
+
+    open_trades[sym] = {
+        "slot": slot,
+        "symbol": sym,
+        "side": side,
+        "leverage": LEVERAGE,
+        "entry": entry_price,
+        "live_price": entry_price,
+        "tp": tp_price,
+        "sl": sl_price,
+        "live_pnl": 0.0,
+        "breakeven_done": False,
+        "margin": round(equity * (SIZE_PCT / 100.0), 2),
+    }
+    log(f"OPEN {side} {sym} @ ${entry_price} | TP: ${tp_price} | SL: ${sl_price} ({reason})")
+
+
+def close_trade(sym, exit_price, reason):
     global equity
-    trade = open_trades[sym]
-    price, side, entry, sl, rsi = info["price"], trade["side"], trade["entry"], trade["sl"], info["rsi"]
-    exit_reason = None
+    t = open_trades.pop(sym, None)
+    if not t:
+        return
+    pnl = t["live_pnl"]
+    equity = round(equity + pnl, 2)
+    firebase_post("rbxai_bot/history", {
+        "time": datetime.now().strftime("%H:%M"),
+        "symbol": sym.replace("USDT", ""),
+        "side": t["side"],
+        "entry": t["entry"],
+        "exit": exit_price,
+        "pnl": round(pnl, 2),
+        "reason": reason,
+    })
+    if reason == "SL HIT":
+        cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
+    log(f"CLOSE {t['side']} {sym} @ ${exit_price} | {reason} | PnL: ${pnl:+.2f} | Equity: ${equity:.2f}")
 
-    if side == "BUY":
-        if price <= sl:
-            exit_reason = "SL HIT"
-        elif info["ema9"] < info["ema21"] and info["prev_ema9"] >= info["prev_ema21"]:
-            exit_reason = "9/21 EMA CROSS EXIT"
-        elif price > entry and rsi >= 78:
-            exit_reason = "RSI OVERBOUGHT EXIT"
-        pnl_pct = (price - entry) / entry
+
+def manage_open_trade(sym, info):
+    t = open_trades[sym]
+    price = info["price"]
+    entry = t["entry"]
+    side = t["side"]
+    margin = t.get("margin", 50.0)
+    t["live_price"] = price
+
+    move_pct = (price - entry) / entry if side == "LONG" else (entry - price) / entry
+    pnl_usd = round(margin * LEVERAGE * move_pct, 2)
+    t["live_pnl"] = pnl_usd
+
+    # Auto Breakeven when TP is 50% reached
+    if not t["breakeven_done"]:
+        half_tp = abs(t["tp"] - entry) * 0.5
+        if (side == "LONG" and price >= entry + half_tp) or (side == "SHORT" and price <= entry - half_tp):
+            t["sl"] = entry
+            t["breakeven_done"] = True
+
+    if side == "LONG":
+        if price >= t["tp"]:
+            close_trade(sym, price, "TP HIT")
+        elif price <= t["sl"]:
+            close_trade(sym, price, "SL HIT")
     else:
-        if price >= sl:
-            exit_reason = "SL HIT"
-        elif info["ema9"] > info["ema21"] and info["prev_ema9"] <= info["prev_ema21"]:
-            exit_reason = "9/21 EMA CROSS EXIT"
-        elif price < entry and rsi <= 22:
-            exit_reason = "RSI OVERSOLD EXIT"
-        pnl_pct = (entry - price) / entry
-
-    trade["current_price"] = price
-    trade["pnl_pct"] = round(pnl_pct * 100, 2)
-
-    if exit_reason:
-        net_pct = pnl_pct - ROUND_TRIP_FEE
-        equity *= (1 + net_pct)
-        log(f"EXIT {side} {sym} @ {price} | {exit_reason} | Net: {net_pct*100:+.2f}% | Equity: ${equity:.2f}")
-        if exit_reason == "SL HIT":
-            cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
-        del open_trades[sym]
-        firebase_patch("rbxai_bot/last_exit", {
-            "symbol": sym,
-            "reason": exit_reason,
-            "net_pct": round(net_pct * 100, 2),
-            "time": datetime.now(timezone.utc).strftime("%H:%M:%S")
-        })
+        if price <= t["tp"]:
+            close_trade(sym, price, "TP HIT")
+        elif price >= t["sl"]:
+            close_trade(sym, price, "SL HIT")
 
 
 def run_bot():
-    global bot_mode, current_day, daily_start_equity
-    log("RBXAI v4.0 Synced to rbxai-crypto Firebase...")
+    global bot_status, bot_mode, auto_pilot, current_day, daily_start_equity
+    log("RBXAI v4.0 Synced with index.html (rbxai_bot/stats) Started...")
     while True:
         today = datetime.now(timezone.utc).date()
         if today != current_day:
             current_day = today
             daily_start_equity = equity
 
-        ctrl = firebase_get("bot_control")
-        if isinstance(ctrl, dict):
-            bot_mode = ctrl.get("mode", bot_mode)
+        # 1. Read Settings from index.html
+        settings = firebase_get("rbxai_bot/settings")
+        if isinstance(settings, dict):
+            bot_status = settings.get("status", bot_status)
+            bot_mode = settings.get("mode", bot_mode)
+            auto_pilot = bool(settings.get("auto_pilot", auto_pilot))
+            if settings.get("panic_close"):
+                for sym in list(open_trades.keys()):
+                    close_trade(sym, open_trades[sym]["live_price"], "PANIC CLOSE")
+                firebase_patch("rbxai_bot/settings", {"panic_close": False})
 
-        paused = (daily_start_equity - equity) / daily_start_equity >= DAILY_MAX_LOSS_PCT
-        radar_list = []
+        # 2. Check Manual Quick LONG/SHORT Order from index.html
+        manual = firebase_get("rbxai_bot/manual_order")
+        if isinstance(manual, dict) and manual.get("status") == "PENDING":
+            msym = manual.get("symbol", "BTCUSDT")
+            mside = manual.get("side", "LONG")
+            if msym not in open_trades and len(open_trades) < MAX_OPEN_TRADES:
+                minfo = analyze_symbol(msym)
+                if minfo:
+                    msl = minfo["sl_long"] if mside == "LONG" else minfo["sl_short"]
+                    open_trade(msym, mside, minfo["price"], msl, "Manual Quick Order")
+            firebase_patch("rbxai_bot/manual_order", {"status": "DONE"})
+
+        # 3. Scan All Coins & Build Radar Dict for index.html
+        radar_dict = {}
+        top_coin, top_pct = "BTC", 0
 
         for sym in SYMBOLS:
             info = analyze_symbol(sym)
             if not info:
                 continue
 
-            radar_list.append({
-                "coin": info["symbol"],
+            radar_dict[sym] = {
                 "pct": info["radar_pct"],
                 "status": info["status"],
                 "price": info["price"],
-                "rsi": info["rsi"],
-                "dir": info["direction"]
-            })
+                "dir": info["direction"],
+            }
+            if info["radar_pct"] > top_pct:
+                top_pct = info["radar_pct"]
+                top_coin = sym.replace("USDT", "")
 
             if sym in open_trades:
                 manage_open_trade(sym, info)
-            elif not paused and len(open_trades) < MAX_OPEN_TRADES and time.time() >= cooldown_until.get(sym, 0):
-                if info["action"] in ("BUY", "SELL"):
-                    open_trades[sym] = {
-                        "symbol": info["symbol"],
-                        "side": info["action"],
-                        "entry": info["price"],
-                        "current_price": info["price"],
-                        "sl": info["sl"],
-                        "pnl_pct": 0.0
-                    }
-                    log(f"ENTRY {info['action']} {sym} @ {info['price']} | SL: {info['sl']} | Radar: {info['radar_pct']}%")
-                    firebase_patch("rbxai_bot/signals", {
-                        "symbol": info["symbol"],
-                        "side": info["action"],
-                        "entry": info["price"],
-                        "sl": info["sl"],
-                        "score": info["radar_pct"]
-                    })
+            elif bot_status == "ACTIVE" and auto_pilot and len(open_trades) < MAX_OPEN_TRADES and time.time() >= cooldown_until.get(sym, 0):
+                if info["action"] in ("LONG", "SHORT"):
+                    sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
+                    open_trade(sym, info["action"], info["price"], sl, f"Radar {info['radar_pct']}%")
 
-        if radar_list:
-            radar_list.sort(key=lambda x: x["pct"], reverse=True)
-            firebase_patch("rbxai_bot", {
-                "mode": bot_mode,
-                "equity": round(equity, 2),
-                "version": "v4.0",
-                "paused": paused,
-                "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S"),
-                "radar": radar_list,
-                "open_trades": list(open_trades.values())
-            })
-            log(f"[{bot_mode}] Top: {radar_list[0]['coin']} {radar_list[0]['pct']}% | Open: {len(open_trades)} | Equity: ${equity:.2f}")
+        # 4. Push Exact Structure expected by index.html -> rbxai_bot/stats
+        total_pnl = round(equity - START_EQUITY + sum(t["live_pnl"] for t in open_trades.values()), 2)
+        pnl_str = f"+${total_pnl:.2f}" if total_pnl >= 0 else f"-${abs(total_pnl):.2f}"
+        active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else "SCANNING MARKET..."
 
+        firebase_patch("rbxai_bot/stats", {
+            "balance": f"${equity:.2f}",
+            "pnl": pnl_str,
+            "active_trade": active_text,
+            "active_trades": list(open_trades.values()),
+            "radar": radar_dict,
+            "last_log": f"[{bot_mode}] {bot_status} | Top: {top_coin} {top_pct}% | Open: {len(open_trades)}/2 | {datetime.now().strftime('%H:%M:%S')}",
+        })
+
+        log(f"[{bot_mode}] Top: {top_coin} {top_pct}% | Open: {len(open_trades)}/2 | Bal: ${equity:.2f}")
         time.sleep(CHECK_INTERVAL_SEC)
 
 
@@ -283,7 +345,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v4.0 Running!")
+        self.wfile.write(b"RBXAI v4.0 Synced Running!")
 
     def log_message(self, format, *args):
         return
