@@ -494,6 +494,13 @@ def run_bot():
                 for sym in list(open_trades.keys()):
                     close_trade(sym, open_trades[sym]["live_price"], "PANIC CLOSE")
                 firebase_patch("rbxai_bot/settings", {"panic_close": False})
+            if settings.get("reset_balance"):
+                open_trades.clear()
+                equity = START_EQUITY
+                daily_start_equity = START_EQUITY
+                cooldown_until.clear()
+                firebase_patch("rbxai_bot/settings", {"reset_balance": False})
+                log("🔄 Account Reloaded to $1000.00 Fresh!")
 
         btc_bias = get_btc_guard_bias()
         in_kz = is_kill_zone()
