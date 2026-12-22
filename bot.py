@@ -1,6 +1,9 @@
+import os
 import time
+import threading
 import requests
 from datetime import datetime, timezone
+from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # ==========================================
 #   RBXAI v4.0 — HYBRID AI TRADING ENGINE
@@ -233,5 +236,25 @@ def run_bot():
         time.sleep(CHECK_INTERVAL_SEC)
 
 
+# ==========================================
+#   RENDER PORT BINDING (No Timeout Fix)
+# ==========================================
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"RBXAI v4.0 is running!")
+
+    def log_message(self, format, *args):
+        return
+
+
+def start_health_server():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+    server.serve_forever()
+
+
 if __name__ == "__main__":
+    threading.Thread(target=start_health_server, daemon=True).start()
     run_bot()
