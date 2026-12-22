@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v6.2 PRO — FULL + NEWS SENTIMENT FILTER (FREE VIA YFINANCE)
+#   RBXAI v6.2 PRO — FULL + NEWS FILTER + ANTI-FREEZE CACHE
 # =====================================================================
 CRYPTO_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
@@ -42,6 +42,9 @@ COINDCX_MARGIN_CURRENCY = "INR"
 
 NEWS_CACHE = {}
 NEWS_CACHE_TTL = 600  # 10 minutes
+CHANGE_CACHE = {}
+CHANGE_CACHE_TTL = 300  # 5 minutes
+
 BULL_WORDS = {"surge", "rally", "soar", "bullish", "etf", "approval", "cut", "record", "gain", "jump", "high", "buy", "boost"}
 BEAR_WORDS = {"crash", "plunge", "drop", "bearish", "hack", "exploit", "sec", "lawsuit", "ban", "dump", "slump", "fall", "low", "war", "tariff"}
 
@@ -146,7 +149,7 @@ def firebase_post(path, data):
 def get_klines(symbol, interval="5m", limit=220):
     url = f"https://data-api.binance.vision/api/v3/klines?symbol={symbol}&interval={interval}&limit={limit}"
     try:
-        res = requests.get(url, timeout=8)
+        res = requests.get(url, timeout=6)
         if res.status_code == 200:
             return res.json()
     except Exception:
@@ -156,7 +159,7 @@ def get_klines(symbol, interval="5m", limit=220):
 
 def get_commodity_klines(ticker, interval="5m", period="5d"):
     try:
-        df = yf.download(ticker, interval=interval, period=period, progress=False)
+        df = yf.download(ticker, interval=interval, period=period, progress=False, timeout=5)
         if df is None or df.empty:
             return []
         klines = []
@@ -174,22 +177,30 @@ def get_commodity_klines(ticker, interval="5m", period="5d"):
 
 
 def get_24h_change(symbol, is_commodity=False):
+    now = time.time()
+    cached = CHANGE_CACHE.get(symbol)
+    if cached and (now - cached["ts"] < CHANGE_CACHE_TTL):
+        return cached["val"]
+
+    val = 0.0
     try:
         if is_commodity:
             ticker = COMMODITY_SYMBOLS[symbol]
-            df = yf.download(ticker, interval="1d", period="5d", progress=False)
+            df = yf.download(ticker, interval="1d", period="5d", progress=False, timeout=5)
             if df is not None and len(df) >= 2:
                 prev_c = float(df["Close"].iloc[-2].iloc[0] if hasattr(df["Close"].iloc[-2], "iloc") else df["Close"].iloc[-2])
                 curr_c = float(df["Close"].iloc[-1].iloc[0] if hasattr(df["Close"].iloc[-1], "iloc") else df["Close"].iloc[-1])
-                return round(((curr_c - prev_c) / prev_c) * 100, 2)
+                val = round(((curr_c - prev_c) / prev_c) * 100, 2)
         else:
             url = f"https://data-api.binance.vision/api/v3/ticker/24hr?symbol={symbol}"
-            res = requests.get(url, timeout=5)
+            res = requests.get(url, timeout=4)
             if res.status_code == 200:
-                return round(float(res.json().get("priceChangePercent", 0)), 2)
+                val = round(float(res.json().get("priceChangePercent", 0)), 2)
     except Exception:
         pass
-    return 0.0
+
+    CHANGE_CACHE[symbol] = {"ts": now, "val": val}
+    return val
 
 
 def get_news_sentiment(symbol, is_commodity=False):
@@ -582,122 +593,126 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global equity, bot_status, bot_mode, auto_pilot, current_day, daily_start_equity, LEVERAGE, MIN_RADAR_ENTRY
-    log("RBXAI v6.2 PRO FULL (+ News Sentiment Filter) Started...")
+    log("RBXAI v6.2 PRO FULL (+ News Filter + Anti-Freeze Cache) Started...")
     send_telegram(
         "🧠 <b>RBXAI v6.2 PRO Started!</b>\n"
-        "Features: <b>News Filter, Live Price, 24h %, Trailing SL, Fees, RSI+VOL</b>\n"
+        "Features: <b>News Filter, Anti-Freeze Cache, Live Price, 24h %, Trailing SL</b>\n"
         "Assets: <b>Crypto + GOLD, SILVER, CRUDE OIL</b>"
     )
 
     while True:
-        today = datetime.now(timezone.utc).date()
-        if today != current_day:
-            current_day = today
-            daily_start_equity = equity
+        try:
+            today = datetime.now(timezone.utc).date()
+            if today != current_day:
+                current_day = today
+                daily_start_equity = equity
 
-        settings = firebase_get("rbxai_bot/settings")
-        if isinstance(settings, dict):
-            bot_status = settings.get("status", bot_status)
-            bot_mode = settings.get("mode", bot_mode)
-            auto_pilot = bool(settings.get("auto_pilot", auto_pilot))
-            if settings.get("leverage"):
-                try:
-                    LEVERAGE = int(settings.get("leverage"))
-                except Exception:
-                    pass
-            if settings.get("min_radar"):
-                try:
-                    MIN_RADAR_ENTRY = int(settings.get("min_radar"))
-                except Exception:
-                    pass
-            if settings.get("panic_close"):
-                for sym in list(open_trades.keys()):
-                    close_trade(sym, open_trades[sym]["live_price"], "PANIC CLOSE")
-                firebase_patch("rbxai_bot/settings", {"panic_close": False})
-            if settings.get("reset_balance"):
-                open_trades.clear()
-                equity = START_EQUITY
-                daily_start_equity = START_EQUITY
-                cooldown_until.clear()
-                firebase_patch("rbxai_bot/settings", {"reset_balance": False})
-                log("🔄 Account Reloaded to $1000.00 Fresh!")
+            settings = firebase_get("rbxai_bot/settings")
+            if isinstance(settings, dict):
+                bot_status = settings.get("status", bot_status)
+                bot_mode = settings.get("mode", bot_mode)
+                auto_pilot = bool(settings.get("auto_pilot", auto_pilot))
+                if settings.get("leverage"):
+                    try:
+                        LEVERAGE = int(settings.get("leverage"))
+                    except Exception:
+                        pass
+                if settings.get("min_radar"):
+                    try:
+                        MIN_RADAR_ENTRY = int(settings.get("min_radar"))
+                    except Exception:
+                        pass
+                if settings.get("panic_close"):
+                    for sym in list(open_trades.keys()):
+                        close_trade(sym, open_trades[sym]["live_price"], "PANIC CLOSE")
+                    firebase_patch("rbxai_bot/settings", {"panic_close": False})
+                if settings.get("reset_balance"):
+                    open_trades.clear()
+                    equity = START_EQUITY
+                    daily_start_equity = START_EQUITY
+                    cooldown_until.clear()
+                    firebase_patch("rbxai_bot/settings", {"reset_balance": False})
+                    log("🔄 Account Reloaded to $1000.00 Fresh!")
 
-        btc_bias = get_btc_guard_bias()
-        in_kz = is_kill_zone()
+            btc_bias = get_btc_guard_bias()
+            in_kz = is_kill_zone()
 
-        manual = firebase_get("rbxai_bot/manual_order")
-        if isinstance(manual, dict) and manual.get("status") == "PENDING":
-            msym = manual.get("symbol", "BTCUSDT")
-            mside = manual.get("side", "LONG")
-            if msym not in open_trades and len(open_trades) < MAX_OPEN_TRADES:
-                is_comm = msym in COMMODITY_SYMBOLS
-                minfo = analyze_smc_pro(msym, btc_bias, in_kz, is_commodity=is_comm)
-                if minfo:
-                    msl = minfo["sl_long"] if mside == "LONG" else minfo["sl_short"]
-                    open_trade(msym, mside, minfo["price"], msl, "Manual Quick Order")
-            firebase_patch("rbxai_bot/manual_order", {"status": "DONE"})
+            manual = firebase_get("rbxai_bot/manual_order")
+            if isinstance(manual, dict) and manual.get("status") == "PENDING":
+                msym = manual.get("symbol", "BTCUSDT")
+                mside = manual.get("side", "LONG")
+                if msym not in open_trades and len(open_trades) < MAX_OPEN_TRADES:
+                    is_comm = msym in COMMODITY_SYMBOLS
+                    minfo = analyze_smc_pro(msym, btc_bias, in_kz, is_commodity=is_comm)
+                    if minfo:
+                        msl = minfo["sl_long"] if mside == "LONG" else minfo["sl_short"]
+                        open_trade(msym, mside, minfo["price"], msl, "Manual Quick Order")
+                firebase_patch("rbxai_bot/manual_order", {"status": "DONE"})
 
-        paused_daily = (daily_start_equity - equity) / daily_start_equity >= DAILY_MAX_LOSS_PCT
-        radar_dict = {}
-        top_coin, top_pct = "BTC", 0
+            paused_daily = (daily_start_equity - equity) / daily_start_equity >= DAILY_MAX_LOSS_PCT
+            radar_dict = {}
+            top_coin, top_pct = "BTC", 0
 
-        all_targets = [(s, False) for s in CRYPTO_SYMBOLS] + [(s, True) for s in COMMODITY_SYMBOLS.keys()]
+            all_targets = [(s, False) for s in CRYPTO_SYMBOLS] + [(s, True) for s in COMMODITY_SYMBOLS.keys()]
 
-        for sym, is_comm in all_targets:
-            info = analyze_smc_pro(sym, btc_bias, in_kz, is_commodity=is_comm)
-            if not info:
-                continue
+            for sym, is_comm in all_targets:
+                info = analyze_smc_pro(sym, btc_bias, in_kz, is_commodity=is_comm)
+                if not info:
+                    continue
 
-            news = get_news_sentiment(sym, is_commodity=is_comm)
-            news_blocked = (
-                (info["action"] == "LONG" and news["bias"] == "BEARISH") or
-                (info["action"] == "SHORT" and news["bias"] == "BULLISH")
-            )
-            status_text = f"NEWS BLOCK | {info['status']}" if news_blocked else info["status"]
+                news = get_news_sentiment(sym, is_commodity=is_comm)
+                news_blocked = (
+                    (info["action"] == "LONG" and news["bias"] == "BEARISH") or
+                    (info["action"] == "SHORT" and news["bias"] == "BULLISH")
+                )
+                status_text = f"NEWS BLOCK | {info['status']}" if news_blocked else info["status"]
 
-            radar_dict[sym] = {
-                "pct": info["radar_pct"],
-                "status": status_text,
-                "price": info["price"],
-                "dir": info["direction"],
-                "type": "COMMODITY" if is_comm else "CRYPTO",
-                "change_pct": get_24h_change(sym, is_commodity=is_comm),
-                "news": news["bias"],
-                "headline": news["headline"],
-            }
-            if info["radar_pct"] > top_pct:
-                top_pct = info["radar_pct"]
-                top_coin = sym.replace("USDT", "")
+                radar_dict[sym] = {
+                    "pct": info["radar_pct"],
+                    "status": status_text,
+                    "price": info["price"],
+                    "dir": info["direction"],
+                    "type": "COMMODITY" if is_comm else "CRYPTO",
+                    "change_pct": get_24h_change(sym, is_commodity=is_comm),
+                    "news": news["bias"],
+                    "headline": news["headline"],
+                }
+                if info["radar_pct"] > top_pct:
+                    top_pct = info["radar_pct"]
+                    top_coin = sym.replace("USDT", "")
 
-            if sym in open_trades:
-                manage_open_trade(sym, info)
-            elif (
-                not paused_daily
-                and bot_status == "ACTIVE"
-                and auto_pilot
-                and len(open_trades) < MAX_OPEN_TRADES
-                and time.time() >= cooldown_until.get(sym, 0)
-            ):
-                if info["action"] in ("LONG", "SHORT") and not news_blocked:
-                    sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
-                    open_trade(sym, info["action"], info["price"], sl, f"{info['status']} ({info['radar_pct']}%) | News:{news['bias']}")
+                if sym in open_trades:
+                    manage_open_trade(sym, info)
+                elif (
+                    not paused_daily
+                    and bot_status == "ACTIVE"
+                    and auto_pilot
+                    and len(open_trades) < MAX_OPEN_TRADES
+                    and time.time() >= cooldown_until.get(sym, 0)
+                ):
+                    if info["action"] in ("LONG", "SHORT") and not news_blocked:
+                        sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
+                        open_trade(sym, info["action"], info["price"], sl, f"{info['status']} ({info['radar_pct']}%) | News:{news['bias']}")
 
-        open_pnl = sum(t["live_pnl"] for t in open_trades.values())
-        live_equity = round(equity + open_pnl, 2)
-        total_pnl = round(live_equity - START_EQUITY, 2)
-        pnl_str = f"-${abs(total_pnl):.2f}" if total_pnl < 0 else f"+${total_pnl:.2f}"
-        active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else "SCANNING v6.2 PRO...")
+            open_pnl = sum(t["live_pnl"] for t in open_trades.values())
+            live_equity = round(equity + open_pnl, 2)
+            total_pnl = round(live_equity - START_EQUITY, 2)
+            pnl_str = f"-${abs(total_pnl):.2f}" if total_pnl < 0 else f"+${total_pnl:.2f}"
+            active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else "SCANNING v6.2 PRO...")
 
-        firebase_patch("rbxai_bot/stats", {
-            "balance": f"${live_equity:.2f}",
-            "pnl": pnl_str,
-            "active_trade": active_text,
-            "active_trades": list(open_trades.values()),
-            "radar": radar_dict,
-            "last_log": f"[{bot_mode}] v6.2+News | Lev:{LEVERAGE}x | Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}%",
-        })
+            firebase_patch("rbxai_bot/stats", {
+                "balance": f"${live_equity:.2f}",
+                "pnl": pnl_str,
+                "active_trade": active_text,
+                "active_trades": list(open_trades.values()),
+                "radar": radar_dict,
+                "last_log": f"[{bot_mode}] v6.2+News | Lev:{LEVERAGE}x | Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}%",
+            })
 
-        log(f"[{bot_mode}] v6.2+News Lev:{LEVERAGE}x Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f} | NetPnL:{pnl_str}")
+            log(f"[{bot_mode}] v6.2+News Lev:{LEVERAGE}x Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f} | NetPnL:{pnl_str}")
+        except Exception as e:
+            log(f"Loop error recovered: {e}")
+
         time.sleep(CHECK_INTERVAL_SEC)
 
 
