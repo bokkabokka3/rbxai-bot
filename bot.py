@@ -1,13 +1,15 @@
 import os
 import time
+import hmac
+import hashlib
+import json
 import threading
 import requests
 from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v6.0 PRO — INSTITUTIONAL SMC + ICT ENGINE
-#   (BOS + CHoCH + SWEEP + FVG + OB + PREMIUM/DISCOUNT + BTC GUARD)
+#   RBXAI v6.0 PRO — INSTITUTIONAL SMC + ICT + COINDCX FUTURES API
 # =====================================================================
 SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
@@ -25,6 +27,11 @@ CHECK_INTERVAL_SEC = 10
 FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com"
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+
+# CoinDCX API Keys (Render Environment నుండి తీసుకుంటుంది)
+COINDCX_API_KEY = os.environ.get("COINDCX_API_KEY", "")
+COINDCX_API_SECRET = os.environ.get("COINDCX_API_SECRET", "")
+COINDCX_MARGIN_CURRENCY = "INR"  # USDT మార్జిన్ అయితే "USDT" పెట్టు
 
 equity = START_EQUITY
 daily_start_equity = START_EQUITY
@@ -53,6 +60,50 @@ def send_telegram(msg):
         )
     except Exception as e:
         log(f"Telegram error: {e}")
+
+
+def place_coindcx_order(symbol, side, quantity, leverage=LEVERAGE):
+    """CoinDCX Futures (Market Order) ప్లేస్ చేస్తుంది — LIVE మోడ్‌లో మాత్రమే."""
+    if not COINDCX_API_KEY or not COINDCX_API_SECRET:
+        log("CoinDCX API Keys లేవు! Render Environment లో యాడ్ చెయ్.")
+        return None
+
+    url = "https://api.coindcx.com/exchange/v1/derivatives/futures/orders/create"
+    pair = f"B-{symbol.replace('USDT', '')}_USDT"
+    cdx_side = "buy" if side == "LONG" else "sell"
+
+    body = {
+        "timestamp": int(time.time() * 1000),
+        "order": {
+            "side": cdx_side,
+            "pair": pair,
+            "order_type": "market_order",
+            "total_quantity": quantity,
+            "leverage": leverage,
+            "margin_currency_short_name": COINDCX_MARGIN_CURRENCY
+        }
+    }
+
+    json_body = json.dumps(body, separators=(",", ":"))
+    signature = hmac.new(
+        bytes(COINDCX_API_SECRET, encoding="utf-8"),
+        json_body.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+    headers = {
+        "Content-Type": "application/json",
+        "X-AUTH-APIKEY": COINDCX_API_KEY,
+        "X-AUTH-SIGNATURE": signature
+    }
+
+    try:
+        res = requests.post(url, data=json_body, headers=headers, timeout=10)
+        log(f"CoinDCX Order ({pair} {cdx_side}): {res.status_code} | {res.text}")
+        return res.json()
+    except Exception as e:
+        log(f"CoinDCX API Error: {e}")
+        return None
 
 
 def firebase_get(path):
@@ -109,13 +160,11 @@ def fmt_price(p):
 
 
 def is_kill_zone():
-    """London (07:00-11:00 UTC) or New York (12:00-16:00 UTC) Kill-Zone."""
     utc_hour = datetime.now(timezone.utc).hour
     return (7 <= utc_hour < 11) or (12 <= utc_hour < 16)
 
 
 def get_btc_guard_bias():
-    """BTC 5m భారీగా పంప్/డంప్ అయితే ఆల్ట్‌కాయిన్స్ వ్యతిరేక ఎంట్రీని ఆపుతుంది."""
     k = get_klines("BTCUSDT", "5m", 10)
     if len(k) < 5:
         return "NEUTRAL"
@@ -158,7 +207,6 @@ def analyze_smc_pro(symbol, btc_bias, in_kz):
     if len(k15) < 205 or len(k5) < 50:
         return None
 
-    # --- 15m HTF Structure (BOS, CHoCH, Premium/Discount) ---
     h15 = [float(x[2]) for x in k15]
     l15 = [float(x[3]) for x in k15]
     c15 = [float(x[4]) for x in k15]
@@ -166,7 +214,7 @@ def analyze_smc_pro(symbol, btc_bias, in_kz):
 
     htf_high = max(h15[-22:-2])
     htf_low = min(l15[-22:-2])
-    eq_50 = (htf_high + htf_low) / 2.0  # 50% Equilibrium
+    eq_50 = (htf_high + htf_low) / 2.0
 
     htf_bull = c15[-1] > ema200_15[-1]
     htf_bear = c15[-1] < ema200_15[-1]
@@ -174,11 +222,9 @@ def analyze_smc_pro(symbol, btc_bias, in_kz):
     bull_bos = htf_bull and (c15[-1] > htf_high or c15[-2] > htf_high)
     bear_bos = htf_bear and (c15[-1] < htf_low or c15[-2] < htf_low)
 
-    # CHoCH: ట్రెండ్ వ్యతిరేక దిశలో స్ట్రక్చర్ బ్రేక్
     bull_choch = (not htf_bull) and c15[-1] > max(h15[-12:-2])
     bear_choch = (not htf_bear) and c15[-1] < min(l15[-12:-2])
 
-    # --- 5m LTF Liquidity Sweep + FVG + OB ---
     o5 = [float(x[1]) for x in k5]
     h5 = [float(x[2]) for x in k5]
     l5 = [float(x[3]) for x in k5]
@@ -257,7 +303,6 @@ def analyze_smc_pro(symbol, btc_bias, in_kz):
             tags.append("KZ")
         status = "SMC " + "+".join(tags[:3]) if tags else "15m Bear Bias"
 
-    # BTC Guard చెక్
     btc_blocked = (
         (symbol != "BTCUSDT" and direction == "LONG" and btc_bias == "BEAR_DUMP") or
         (symbol != "BTCUSDT" and direction == "SHORT" and btc_bias == "BULL_PUMP")
@@ -268,7 +313,6 @@ def analyze_smc_pro(symbol, btc_bias, in_kz):
 
     radar_pct = max(10, min(99, radar_pct))
 
-    # కఠినమైన SMC ఎంట్రీ రూల్స్: Score >= 75 + కనీసం 2 Core Tags + (Discount/Premium లేదా CHoCH)
     valid_zone = (direction == "LONG" and (in_discount or bull_choch)) or (direction == "SHORT" and (in_premium or bear_choch))
     action = direction if (radar_pct >= MIN_RADAR_ENTRY and len(tags) >= 2 and valid_zone and not btc_blocked) else "HOLD"
 
@@ -300,6 +344,13 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
         sl_price = fmt_price(entry_price - risk_dist if side == "LONG" else entry_price + risk_dist)
     tp_price = fmt_price(entry_price + risk_dist * 2.0 if side == "LONG" else entry_price - risk_dist * 2.0)
 
+    margin = round(equity * (SIZE_PCT / 100.0), 2)
+    qty = round((margin * LEVERAGE) / entry_price, 4)
+
+    # LIVE మోడ్‌లో మాత్రమే CoinDCX కి ఆర్డర్ వెళ్తుంది
+    if bot_mode == "LIVE":
+        place_coindcx_order(sym, side, qty, LEVERAGE)
+
     open_trades[sym] = {
         "slot": slot,
         "symbol": sym,
@@ -311,11 +362,12 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
         "sl": sl_price,
         "live_pnl": 0.0,
         "breakeven_done": False,
-        "margin": round(equity * (SIZE_PCT / 100.0), 2),
+        "margin": margin,
+        "qty": qty,
     }
-    log(f"OPEN {side} {sym} @ ${entry_price} | TP: ${tp_price} | SL: ${sl_price} ({reason})")
+    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | Qty: {qty} | TP: ${tp_price} | SL: ${sl_price} ({reason})")
     send_telegram(
-        f"🧠 <b>SMC PRO {side} SIGNAL</b>\n"
+        f"🧠 <b>SMC PRO [{bot_mode}] {side} SIGNAL</b>\n"
         f"Pair: <b>{sym}</b> ({LEVERAGE}x)\n"
         f"Setup: <b>{reason}</b>\n"
         f"Entry: <b>${entry_price}</b>\n"
@@ -329,6 +381,12 @@ def close_trade(sym, exit_price, reason):
     t = open_trades.pop(sym, None)
     if not t:
         return
+
+    # LIVE మోడ్‌లో ఆపోజిట్ మార్కెట్ ఆర్డర్ ద్వారా పొజిషన్ క్లోజ్
+    if bot_mode == "LIVE":
+        opp_side = "SHORT" if t["side"] == "LONG" else "LONG"
+        place_coindcx_order(sym, opp_side, t.get("qty", 0), LEVERAGE)
+
     pnl = t["live_pnl"]
     equity = round(equity + pnl, 2)
     pnl_sign = "+" if pnl >= 0 else "-"
@@ -343,7 +401,7 @@ def close_trade(sym, exit_price, reason):
     })
     if reason == "SL HIT":
         cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
-    log(f"CLOSE {t['side']} {sym} @ ${exit_price} | {reason} | PnL: {pnl_sign}${abs(pnl):.2f} | Equity: ${equity:.2f}")
+    log(f"CLOSE [{bot_mode}] {t['side']} {sym} @ ${exit_price} | {reason} | PnL: {pnl_sign}${abs(pnl):.2f} | Equity: ${equity:.2f}")
     send_telegram(
         f"🔔 <b>TRADE CLOSED ({reason})</b>\n"
         f"Pair: <b>{sym}</b> ({t['side']})\n"
@@ -384,10 +442,10 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global equity, bot_status, bot_mode, auto_pilot, current_day, daily_start_equity
-    log("RBXAI v6.0 PRO (Full SMC + CHoCH + Premium/Discount + BTC Guard + KZ) Started...")
+    log("RBXAI v6.0 PRO + CoinDCX Futures API Started...")
     send_telegram(
-        "🧠 <b>RBXAI v6.0 PRO Started!</b>\n"
-        "Engine: BOS + CHoCH + SWEEP + FVG + OB + DISC/PREM + BTC Guard\n"
+        "🧠 <b>RBXAI v6.0 PRO + CoinDCX API Started!</b>\n"
+        "Mode: <b>PAPER</b> (Safe Default)\n"
         "Start Balance: <b>$1000.00</b>"
     )
 
@@ -476,7 +534,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v6.0 PRO Institutional SMC Engine Running!")
+        self.wfile.write(b"RBXAI v6.0 PRO + CoinDCX API Running!")
 
     def log_message(self, format, *args):
         return
