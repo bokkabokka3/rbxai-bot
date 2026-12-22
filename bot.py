@@ -47,7 +47,7 @@ def get_delta_live_balance():
             "api-key": DELTA_API_KEY,
             "timestamp": timestamp,
             "signature": signature,
-            "User-Agent": "rbxai-bot-3.1"
+            "User-Agent": "rbxai-bot-3.2"
         }
         res = requests.get(f"{DELTA_BASE_URL}{path}", headers=headers, timeout=8)
         if res.status_code == 200:
@@ -357,9 +357,16 @@ def record_closed_trade(symbol, side, entry, exit_price, pnl):
     )
 
 def push_stats_to_firebase(prices_map, log_msg, active_text, trades_list):
+    # రన్ అవుతున్న ట్రేడ్ల మొత్తం లైవ్ లాభం/నష్టం (Floating PnL)
+    floating_pnl = round(sum(t.get("live_pnl", 0.0) for t in trades_list), 2)
+    live_equity = round(virtual_balance + floating_pnl, 2)
+    total_pnl = round(virtual_pnl + floating_pnl, 2)
+
     payload = {
-        "balance": f"${virtual_balance:.2f}",
-        "pnl": f"${virtual_pnl:+.2f}",
+        "balance": f"${live_equity:.2f}",
+        "realized_balance": f"${virtual_balance:.2f}",
+        "pnl": f"${total_pnl:+.2f}",
+        "floating_pnl": f"${floating_pnl:+.2f}",
         "active_trade": active_text,
         "active_trades": trades_list,
         "prices": prices_map,
@@ -462,7 +469,16 @@ def bot_loop():
 
 @app.route("/")
 def home():
-    return jsonify({"status": "RBXAI 3.1 ANTI-FAKE ONLINE", "balance": f"${virtual_balance:.2f}", "active_trades": len(active_trades)})
+    floating_pnl = round(sum(t.get("live_pnl", 0.0) for t in active_trades), 2)
+    live_equity = round(virtual_balance + floating_pnl, 2)
+    total_pnl = round(virtual_pnl + floating_pnl, 2)
+    return jsonify({
+        "status": "RBXAI 3.2 LIVE-PNL ONLINE",
+        "live_balance": f"${live_equity:.2f}",
+        "total_pnl": f"${total_pnl:+.2f}",
+        "floating_pnl": f"${floating_pnl:+.2f}",
+        "active_trades": len(active_trades)
+    })
 
 @app.route("/delta-test")
 def delta_test():
@@ -476,7 +492,9 @@ def reset_demo():
     try:
         requests.delete(f"{FIREBASE_URL}/history.json", timeout=5)
         requests.patch(f"{FIREBASE_URL}/stats.json", json={
-            "balance": "$1000.00", "pnl": "$+0.00", "active_trade": "SCANNING MARKET (0/2)...",
+            "balance": "$1000.00", "realized_balance": "$1000.00",
+            "pnl": "$+0.00", "floating_pnl": "$+0.00",
+            "active_trade": "SCANNING MARKET (0/2)...",
             "active_trades": [], "last_log": f"[{datetime.utcnow().strftime('%H:%M:%S')} UTC] Account RESET to $1000.00"
         }, timeout=5)
     except Exception as e:
@@ -486,7 +504,7 @@ def reset_demo():
 
 @app.route("/telegram-test")
 def telegram_test():
-    ok, detail = send_telegram_alert("✅ <b>RBXAI 3.1 ANTI-FAKE Test Alert!</b>\nTelegram Bot & Render Server Connected!")
+    ok, detail = send_telegram_alert("✅ <b>RBXAI 3.2 LIVE-PNL Test Alert!</b>\nTelegram Bot & Render Server Connected!")
     return jsonify({"ok": ok, "detail": detail, "has_token": bool(TELEGRAM_BOT_TOKEN), "has_chat_id": bool(TELEGRAM_CHAT_ID)})
 
 @app.route("/backtest")
