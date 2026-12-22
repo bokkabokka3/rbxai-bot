@@ -5,16 +5,20 @@ import requests
 from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
-# ==================================================
-#   RBXAI v5.0 — FULL SMC ENGINE (BOS + SWEEP + FVG + OB)
-# ==================================================
-SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT"]
-START_EQUITY = 1000.0        # $1000 నుండి ఫ్రెష్ స్టార్ట్
+# =====================================================================
+#   RBXAI v6.0 PRO — INSTITUTIONAL SMC + ICT ENGINE
+#   (BOS + CHoCH + SWEEP + FVG + OB + PREMIUM/DISCOUNT + BTC GUARD)
+# =====================================================================
+SYMBOLS = [
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
+    "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT"
+]
+START_EQUITY = 1000.0          # $1000 నుండి ఫ్రెష్ స్టార్ట్
 LEVERAGE = 15
-SIZE_PCT = 50                # Dual 50/50 Slots
-MIN_RADAR_ENTRY = 75         # 75% (Strong SMC Confluence) ఉంటేనే ఎంట్రీ
-DAILY_MAX_LOSS_PCT = 0.03    # రోజుకు 3% లాస్ వస్తే ఆటో-పాజ్
-COOLDOWN_SECONDS = 1800      # SL హిట్ అయితే 30 నిమిషాలు కూల్‌డౌన్
+SIZE_PCT = 50                  # Dual 50/50 Slots
+MIN_RADAR_ENTRY = 75           # కనీసం 75% SMC స్కోర్ ఉంటేనే ఎంట్రీ
+DAILY_MAX_LOSS_PCT = 0.03      # రోజుకు 3% లాస్ వస్తే ఆటో-పాజ్
+COOLDOWN_SECONDS = 1800        # SL హిట్ అయితే 30 నిమిషాలు కూల్‌డౌన్
 MAX_OPEN_TRADES = 2
 CHECK_INTERVAL_SEC = 10
 
@@ -104,51 +108,75 @@ def fmt_price(p):
     return round(p, 4)
 
 
+def is_kill_zone():
+    """London (07:00-11:00 UTC) or New York (12:00-16:00 UTC) Kill-Zone."""
+    utc_hour = datetime.now(timezone.utc).hour
+    return (7 <= utc_hour < 11) or (12 <= utc_hour < 16)
+
+
+def get_btc_guard_bias():
+    """BTC 5m భారీగా పంప్/డంప్ అయితే ఆల్ట్‌కాయిన్స్ వ్యతిరేక ఎంట్రీని ఆపుతుంది."""
+    k = get_klines("BTCUSDT", "5m", 10)
+    if len(k) < 5:
+        return "NEUTRAL"
+    c_now = float(k[-1][4])
+    c_prev = float(k[-4][4])
+    pct_move = (c_now - c_prev) / c_prev
+    if pct_move <= -0.006:
+        return "BEAR_DUMP"
+    if pct_move >= 0.006:
+        return "BULL_PUMP"
+    return "NEUTRAL"
+
+
 def detect_smc_fvg(h, l, c, i):
-    """గత 5 క్యాండిల్స్ లో Bullish / Bearish Fair Value Gap చెక్ చేస్తుంది."""
     bull_fvg, bear_fvg = False, False
     for k in range(max(2, i - 5), i + 1):
-        # Bullish FVG: candle[k] low > candle[k-2] high
         if l[k] > h[k - 2] and c[k - 1] > h[k - 2]:
             bull_fvg = True
-        # Bearish FVG: candle[k] high < candle[k-2] low
         if h[k] < l[k - 2] and c[k - 1] < l[k - 2]:
             bear_fvg = True
     return bull_fvg, bear_fvg
 
 
 def detect_order_block(o, h, l, c, i):
-    """ధర దగ్గర ఉన్న చివరి Bullish/Bearish Order Block జోన్."""
     price = c[i]
     near_bull_ob, near_bear_ob = False, False
     for k in range(i - 2, max(2, i - 18), -1):
-        if c[k] < o[k] and c[k + 1] > h[k]:  # Bullish OB (down candle before impulse up)
+        if c[k] < o[k] and c[k + 1] > h[k]:
             if l[k] * 0.998 <= price <= h[k] * 1.004:
                 near_bull_ob = True
-        if c[k] > o[k] and c[k + 1] < l[k]:  # Bearish OB (up candle before impulse down)
+        if c[k] > o[k] and c[k + 1] < l[k]:
             if l[k] * 0.996 <= price <= h[k] * 1.002:
                 near_bear_ob = True
     return near_bull_ob, near_bear_ob
 
 
-def analyze_smc_symbol(symbol):
+def analyze_smc_pro(symbol, btc_bias, in_kz):
     k15 = get_klines(symbol, "15m", 220)
     k5 = get_klines(symbol, "5m", 220)
     if len(k15) < 205 or len(k5) < 50:
         return None
 
-    # --- 15m HTF Structure & Trend ---
+    # --- 15m HTF Structure (BOS, CHoCH, Premium/Discount) ---
     h15 = [float(x[2]) for x in k15]
     l15 = [float(x[3]) for x in k15]
     c15 = [float(x[4]) for x in k15]
     ema200_15 = calc_ema(c15, 200)
 
-    htf_swing_high = max(h15[-22:-2])
-    htf_swing_low = min(l15[-22:-2])
-    bull_bos = c15[-1] > htf_swing_high or c15[-2] > htf_swing_high
-    bear_bos = c15[-1] < htf_swing_low or c15[-2] < htf_swing_low
+    htf_high = max(h15[-22:-2])
+    htf_low = min(l15[-22:-2])
+    eq_50 = (htf_high + htf_low) / 2.0  # 50% Equilibrium
+
     htf_bull = c15[-1] > ema200_15[-1]
     htf_bear = c15[-1] < ema200_15[-1]
+
+    bull_bos = htf_bull and (c15[-1] > htf_high or c15[-2] > htf_high)
+    bear_bos = htf_bear and (c15[-1] < htf_low or c15[-2] < htf_low)
+
+    # CHoCH: ట్రెండ్ వ్యతిరేక దిశలో స్ట్రక్చర్ బ్రేక్
+    bull_choch = (not htf_bull) and c15[-1] > max(h15[-12:-2])
+    bear_choch = (not htf_bear) and c15[-1] < min(l15[-12:-2])
 
     # --- 5m LTF Liquidity Sweep + FVG + OB ---
     o5 = [float(x[1]) for x in k5]
@@ -161,57 +189,88 @@ def analyze_smc_symbol(symbol):
     swing_low_5 = min(l5[i - 16 : i - 1])
     swing_high_5 = max(h5[i - 16 : i - 1])
 
-    # Liquidity Hunter Sweep (wick takes liquidity, body closes back inside)
     bull_sweep = (l5[i] < swing_low_5 and c5[i] > swing_low_5) or (l5[i - 1] < swing_low_5 and c5[i - 1] > swing_low_5)
     bear_sweep = (h5[i] > swing_high_5 and c5[i] < swing_high_5) or (h5[i - 1] > swing_high_5 and c5[i - 1] < swing_high_5)
 
     bull_fvg, bear_fvg = detect_smc_fvg(h5, l5, c5, i)
     near_bull_ob, near_bear_ob = detect_order_block(o5, h5, l5, c5, i)
 
+    in_discount = price <= eq_50
+    in_premium = price >= eq_50
+
     radar_pct = 10
     status = "Scanning SMC..."
     direction = "WAIT"
     tags = []
 
-    if htf_bull or bull_bos:
+    if htf_bull or bull_bos or bull_choch:
         direction = "LONG"
         if htf_bull:
-            radar_pct += 15
+            radar_pct += 10
         if bull_bos:
-            radar_pct += 25
+            radar_pct += 20
             tags.append("BOS")
+        if bull_choch:
+            radar_pct += 20
+            tags.append("CHoCH")
         if bull_sweep:
             radar_pct += 25
             tags.append("SWEEP")
         if bull_fvg:
-            radar_pct += 15
+            radar_pct += 10
             tags.append("FVG")
         if near_bull_ob:
             radar_pct += 15
             tags.append("OB")
-        status = "SMC " + "+".join(tags) if tags else "15m Bull Bias"
+        if in_discount:
+            radar_pct += 10
+            tags.append("DISC")
+        if in_kz:
+            radar_pct += 5
+            tags.append("KZ")
+        status = "SMC " + "+".join(tags[:3]) if tags else "15m Bull Bias"
 
-    elif htf_bear or bear_bos:
+    elif htf_bear or bear_bos or bear_choch:
         direction = "SHORT"
         if htf_bear:
-            radar_pct += 15
+            radar_pct += 10
         if bear_bos:
-            radar_pct += 25
+            radar_pct += 20
             tags.append("BOS")
+        if bear_choch:
+            radar_pct += 20
+            tags.append("CHoCH")
         if bear_sweep:
             radar_pct += 25
             tags.append("SWEEP")
         if bear_fvg:
-            radar_pct += 15
+            radar_pct += 10
             tags.append("FVG")
         if near_bear_ob:
             radar_pct += 15
             tags.append("OB")
-        status = "SMC " + "+".join(tags) if tags else "15m Bear Bias"
+        if in_premium:
+            radar_pct += 10
+            tags.append("PREM")
+        if in_kz:
+            radar_pct += 5
+            tags.append("KZ")
+        status = "SMC " + "+".join(tags[:3]) if tags else "15m Bear Bias"
+
+    # BTC Guard చెక్
+    btc_blocked = (
+        (symbol != "BTCUSDT" and direction == "LONG" and btc_bias == "BEAR_DUMP") or
+        (symbol != "BTCUSDT" and direction == "SHORT" and btc_bias == "BULL_PUMP")
+    )
+    if btc_blocked:
+        radar_pct = min(radar_pct, 45)
+        status = "BTC Guard Block"
 
     radar_pct = max(10, min(99, radar_pct))
-    # కనీసం 75% స్కోర్ + కచ్చితంగా BOS/SWEEP/FVG/OB లలో 2 ఉన్నప్పుడే ఎంట్రీ
-    action = direction if (radar_pct >= MIN_RADAR_ENTRY and len(tags) >= 2) else "HOLD"
+
+    # కఠినమైన SMC ఎంట్రీ రూల్స్: Score >= 75 + కనీసం 2 Core Tags + (Discount/Premium లేదా CHoCH)
+    valid_zone = (direction == "LONG" and (in_discount or bull_choch)) or (direction == "SHORT" and (in_premium or bear_choch))
+    action = direction if (radar_pct >= MIN_RADAR_ENTRY and len(tags) >= 2 and valid_zone and not btc_blocked) else "HOLD"
 
     sl_long = min(l5[i - 3 : i + 1])
     if sl_long >= price:
@@ -256,7 +315,7 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
     }
     log(f"OPEN {side} {sym} @ ${entry_price} | TP: ${tp_price} | SL: ${sl_price} ({reason})")
     send_telegram(
-        f"🧠 <b>SMART MONEY {side} SIGNAL</b>\n"
+        f"🧠 <b>SMC PRO {side} SIGNAL</b>\n"
         f"Pair: <b>{sym}</b> ({LEVERAGE}x)\n"
         f"Setup: <b>{reason}</b>\n"
         f"Entry: <b>${entry_price}</b>\n"
@@ -325,8 +384,12 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global equity, bot_status, bot_mode, auto_pilot, current_day, daily_start_equity
-    log("RBXAI v5.0 FULL SMC Engine (BOS + Sweep + FVG + OB) Started...")
-    send_telegram("🧠 <b>RBXAI v5.0 Full SMC Engine Started!</b>\nScanning: BOS + Liquidity Sweep + FVG + OB\nStart Balance: <b>$1000.00</b>")
+    log("RBXAI v6.0 PRO (Full SMC + CHoCH + Premium/Discount + BTC Guard + KZ) Started...")
+    send_telegram(
+        "🧠 <b>RBXAI v6.0 PRO Started!</b>\n"
+        "Engine: BOS + CHoCH + SWEEP + FVG + OB + DISC/PREM + BTC Guard\n"
+        "Start Balance: <b>$1000.00</b>"
+    )
 
     while True:
         today = datetime.now(timezone.utc).date()
@@ -344,22 +407,26 @@ def run_bot():
                     close_trade(sym, open_trades[sym]["live_price"], "PANIC CLOSE")
                 firebase_patch("rbxai_bot/settings", {"panic_close": False})
 
+        btc_bias = get_btc_guard_bias()
+        in_kz = is_kill_zone()
+
         manual = firebase_get("rbxai_bot/manual_order")
         if isinstance(manual, dict) and manual.get("status") == "PENDING":
             msym = manual.get("symbol", "BTCUSDT")
             mside = manual.get("side", "LONG")
             if msym not in open_trades and len(open_trades) < MAX_OPEN_TRADES:
-                minfo = analyze_smc_symbol(msym)
+                minfo = analyze_smc_pro(msym, btc_bias, in_kz)
                 if minfo:
                     msl = minfo["sl_long"] if mside == "LONG" else minfo["sl_short"]
                     open_trade(msym, mside, minfo["price"], msl, "Manual Quick Order")
             firebase_patch("rbxai_bot/manual_order", {"status": "DONE"})
 
+        paused_daily = (daily_start_equity - equity) / daily_start_equity >= DAILY_MAX_LOSS_PCT
         radar_dict = {}
         top_coin, top_pct = "BTC", 0
 
         for sym in SYMBOLS:
-            info = analyze_smc_symbol(sym)
+            info = analyze_smc_pro(sym, btc_bias, in_kz)
             if not info:
                 continue
 
@@ -375,7 +442,13 @@ def run_bot():
 
             if sym in open_trades:
                 manage_open_trade(sym, info)
-            elif bot_status == "ACTIVE" and auto_pilot and len(open_trades) < MAX_OPEN_TRADES and time.time() >= cooldown_until.get(sym, 0):
+            elif (
+                not paused_daily
+                and bot_status == "ACTIVE"
+                and auto_pilot
+                and len(open_trades) < MAX_OPEN_TRADES
+                and time.time() >= cooldown_until.get(sym, 0)
+            ):
                 if info["action"] in ("LONG", "SHORT"):
                     sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
                     open_trade(sym, info["action"], info["price"], sl, f"{info['status']} ({info['radar_pct']}%)")
@@ -384,7 +457,7 @@ def run_bot():
         live_equity = round(equity + open_pnl, 2)
         total_pnl = round(live_equity - START_EQUITY, 2)
         pnl_str = f"-${abs(total_pnl):.2f}" if total_pnl < 0 else f"+${total_pnl:.2f}"
-        active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else "SCANNING SMC..."
+        active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else "SCANNING SMC PRO...")
 
         firebase_patch("rbxai_bot/stats", {
             "balance": f"${live_equity:.2f}",
@@ -392,10 +465,10 @@ def run_bot():
             "active_trade": active_text,
             "active_trades": list(open_trades.values()),
             "radar": radar_dict,
-            "last_log": f"[{bot_mode}] SMC Top: {top_coin} {top_pct}% | Open: {len(open_trades)}/2 | {datetime.now().strftime('%H:%M:%S')}",
+            "last_log": f"[{bot_mode}] v6.0 | BTC: {btc_bias} | KZ: {'ON' if in_kz else 'OFF'} | Top: {top_coin} {top_pct}%",
         })
 
-        log(f"[{bot_mode}] SMC Top: {top_coin} {top_pct}% | Open: {len(open_trades)}/2 | Live Bal: ${live_equity:.2f} | PnL: {pnl_str}")
+        log(f"[{bot_mode}] BTC:{btc_bias} | KZ:{'ON' if in_kz else 'OFF'} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f} | PnL:{pnl_str}")
         time.sleep(CHECK_INTERVAL_SEC)
 
 
@@ -403,7 +476,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v5.0 Full SMC Engine Running!")
+        self.wfile.write(b"RBXAI v6.0 PRO Institutional SMC Engine Running!")
 
     def log_message(self, format, *args):
         return
