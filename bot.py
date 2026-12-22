@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v6.2 PRO — FULL (CRYPTO + COMMODITIES + 24H % + TRAILING SL)
+#   RBXAI v6.2 PRO — FULL + NEWS SENTIMENT FILTER (FREE VIA YFINANCE)
 # =====================================================================
 CRYPTO_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
@@ -39,6 +39,11 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 COINDCX_API_KEY = os.environ.get("COINDCX_API_KEY", "")
 COINDCX_API_SECRET = os.environ.get("COINDCX_API_SECRET", "")
 COINDCX_MARGIN_CURRENCY = "INR"
+
+NEWS_CACHE = {}
+NEWS_CACHE_TTL = 600  # 10 minutes
+BULL_WORDS = {"surge", "rally", "soar", "bullish", "etf", "approval", "cut", "record", "gain", "jump", "high", "buy", "boost"}
+BEAR_WORDS = {"crash", "plunge", "drop", "bearish", "hack", "exploit", "sec", "lawsuit", "ban", "dump", "slump", "fall", "low", "war", "tariff"}
 
 equity = START_EQUITY
 daily_start_equity = START_EQUITY
@@ -185,6 +190,33 @@ def get_24h_change(symbol, is_commodity=False):
     except Exception:
         pass
     return 0.0
+
+
+def get_news_sentiment(symbol, is_commodity=False):
+    now = time.time()
+    cached = NEWS_CACHE.get(symbol)
+    if cached and (now - cached["ts"] < NEWS_CACHE_TTL):
+        return cached["data"]
+
+    try:
+        ticker_sym = COMMODITY_SYMBOLS[symbol] if is_commodity else symbol.replace("USDT", "-USD")
+        items = yf.Ticker(ticker_sym).news or []
+        score = 0
+        latest_title = "No major news"
+        for item in items[:5]:
+            title = item.get("title") or item.get("content", {}).get("title", "")
+            if latest_title == "No major news" and title:
+                latest_title = title[:65]
+            words = set(title.lower().replace(",", "").replace(".", "").split())
+            score += len(words & BULL_WORDS) - len(words & BEAR_WORDS)
+
+        bias = "BULLISH" if score >= 2 else ("BEARISH" if score <= -2 else "NEUTRAL")
+        data = {"bias": bias, "score": score, "headline": latest_title}
+    except Exception:
+        data = {"bias": "NEUTRAL", "score": 0, "headline": "News unavailable"}
+
+    NEWS_CACHE[symbol] = {"ts": now, "data": data}
+    return data
 
 
 def calc_ema(values, period):
@@ -550,10 +582,10 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global equity, bot_status, bot_mode, auto_pilot, current_day, daily_start_equity, LEVERAGE, MIN_RADAR_ENTRY
-    log("RBXAI v6.2 PRO FULL (Price + 24h% + Gainers/Losers) Started...")
+    log("RBXAI v6.2 PRO FULL (+ News Sentiment Filter) Started...")
     send_telegram(
         "🧠 <b>RBXAI v6.2 PRO Started!</b>\n"
-        "Features: <b>Live Price, 24h %, Trailing SL, Fees, RSI+VOL</b>\n"
+        "Features: <b>News Filter, Live Price, 24h %, Trailing SL, Fees, RSI+VOL</b>\n"
         "Assets: <b>Crypto + GOLD, SILVER, CRUDE OIL</b>"
     )
 
@@ -616,13 +648,22 @@ def run_bot():
             if not info:
                 continue
 
+            news = get_news_sentiment(sym, is_commodity=is_comm)
+            news_blocked = (
+                (info["action"] == "LONG" and news["bias"] == "BEARISH") or
+                (info["action"] == "SHORT" and news["bias"] == "BULLISH")
+            )
+            status_text = f"NEWS BLOCK | {info['status']}" if news_blocked else info["status"]
+
             radar_dict[sym] = {
                 "pct": info["radar_pct"],
-                "status": info["status"],
+                "status": status_text,
                 "price": info["price"],
                 "dir": info["direction"],
                 "type": "COMMODITY" if is_comm else "CRYPTO",
                 "change_pct": get_24h_change(sym, is_commodity=is_comm),
+                "news": news["bias"],
+                "headline": news["headline"],
             }
             if info["radar_pct"] > top_pct:
                 top_pct = info["radar_pct"]
@@ -637,9 +678,9 @@ def run_bot():
                 and len(open_trades) < MAX_OPEN_TRADES
                 and time.time() >= cooldown_until.get(sym, 0)
             ):
-                if info["action"] in ("LONG", "SHORT"):
+                if info["action"] in ("LONG", "SHORT") and not news_blocked:
                     sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
-                    open_trade(sym, info["action"], info["price"], sl, f"{info['status']} ({info['radar_pct']}%)")
+                    open_trade(sym, info["action"], info["price"], sl, f"{info['status']} ({info['radar_pct']}%) | News:{news['bias']}")
 
         open_pnl = sum(t["live_pnl"] for t in open_trades.values())
         live_equity = round(equity + open_pnl, 2)
@@ -653,10 +694,10 @@ def run_bot():
             "active_trade": active_text,
             "active_trades": list(open_trades.values()),
             "radar": radar_dict,
-            "last_log": f"[{bot_mode}] v6.2 | Lev:{LEVERAGE}x | Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}%",
+            "last_log": f"[{bot_mode}] v6.2+News | Lev:{LEVERAGE}x | Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}%",
         })
 
-        log(f"[{bot_mode}] v6.2 Lev:{LEVERAGE}x Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f} | NetPnL:{pnl_str}")
+        log(f"[{bot_mode}] v6.2+News Lev:{LEVERAGE}x Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f} | NetPnL:{pnl_str}")
         time.sleep(CHECK_INTERVAL_SEC)
 
 
@@ -664,7 +705,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v6.2 PRO Running!")
+        self.wfile.write(b"RBXAI v6.2 PRO + News Filter Running!")
 
     def log_message(self, format, *args):
         return
