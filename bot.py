@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v6.2 PRO — CRYPTO + COMMODITIES + TRAILING SL + NET PNL
+#   RBXAI v6.2 PRO — FULL (CRYPTO + COMMODITIES + 24H % + TRAILING SL)
 # =====================================================================
 CRYPTO_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
@@ -166,6 +166,25 @@ def get_commodity_klines(ticker, interval="5m", period="5d"):
     except Exception as e:
         log(f"Yahoo Finance error ({ticker}): {e}")
         return []
+
+
+def get_24h_change(symbol, is_commodity=False):
+    try:
+        if is_commodity:
+            ticker = COMMODITY_SYMBOLS[symbol]
+            df = yf.download(ticker, interval="1d", period="5d", progress=False)
+            if df is not None and len(df) >= 2:
+                prev_c = float(df["Close"].iloc[-2].iloc[0] if hasattr(df["Close"].iloc[-2], "iloc") else df["Close"].iloc[-2])
+                curr_c = float(df["Close"].iloc[-1].iloc[0] if hasattr(df["Close"].iloc[-1], "iloc") else df["Close"].iloc[-1])
+                return round(((curr_c - prev_c) / prev_c) * 100, 2)
+        else:
+            url = f"https://data-api.binance.vision/api/v3/ticker/24hr?symbol={symbol}"
+            res = requests.get(url, timeout=5)
+            if res.status_code == 200:
+                return round(float(res.json().get("priceChangePercent", 0)), 2)
+    except Exception:
+        pass
+    return 0.0
 
 
 def calc_ema(values, period):
@@ -420,7 +439,7 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
     margin = round(equity * (SIZE_PCT / 100.0), 2)
     notional = margin * LEVERAGE
     qty = round(notional / entry_price, 4)
-    est_fee = round(notional * FEE_RATE_PER_SIDE * 2, 2)  # entry + exit estimated fee
+    est_fee = round(notional * FEE_RATE_PER_SIDE * 2, 2)
 
     if bot_mode == "LIVE" and sym not in COMMODITY_SYMBOLS:
         place_coindcx_order(sym, side, qty, LEVERAGE)
@@ -441,7 +460,7 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
         "margin": margin,
         "qty": qty,
     }
-    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | Lev:{LEVERAGE}x | TP:${tp_price} | SL: ${sl_price} | Fee:~${est_fee} ({reason})")
+    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | Lev:{LEVERAGE}x | TP: ${tp_price} | SL: ${sl_price} | Fee:~${est_fee} ({reason})")
     send_telegram(
         f"🧠 <b>SMC v6.2 PRO [{bot_mode}] {side}</b>\n"
         f"Pair: <b>{sym}</b> ({LEVERAGE}x)\n"
@@ -478,7 +497,7 @@ def close_trade(sym, exit_price, reason):
     })
     if reason == "SL HIT":
         cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
-    log(f"CLOSE [{bot_mode}] {t['side']} {sym} @ ${exit_price} | {reason} | Net PnL: {pnl_sign}${abs(net_pnl):.2f} | Equity:${equity:.2f}")
+    log(f"CLOSE [{bot_mode}] {t['side']} {sym} @ ${exit_price} | {reason} | Net PnL: {pnl_sign}${abs(net_pnl):.2f} | Equity: ${equity:.2f}")
     send_telegram(
         f"🔔 <b>TRADE CLOSED ({reason})</b>\n"
         f"Pair: <b>{sym}</b> ({t['side']})\n"
@@ -504,14 +523,12 @@ def manage_open_trade(sym, info):
 
     total_tp_dist = abs(t["tp"] - entry)
     if total_tp_dist > 0:
-        # 50% TP -> Move SL to Breakeven
         if not t.get("breakeven_done"):
             if (side == "LONG" and price >= entry + total_tp_dist * 0.5) or (side == "SHORT" and price <= entry - total_tp_dist * 0.5):
                 t["sl"] = entry
                 t["breakeven_done"] = True
                 log(f"TRAIL BE: {sym} SL moved to Entry ${entry}")
 
-        # 75% TP -> Lock +50% profit in SL
         if not t.get("trail_done"):
             if (side == "LONG" and price >= entry + total_tp_dist * 0.75) or (side == "SHORT" and price <= entry - total_tp_dist * 0.75):
                 new_sl = fmt_price(entry + total_tp_dist * 0.5 if side == "LONG" else entry - total_tp_dist * 0.5)
@@ -533,10 +550,10 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global equity, bot_status, bot_mode, auto_pilot, current_day, daily_start_equity, LEVERAGE, MIN_RADAR_ENTRY
-    log("RBXAI v6.2 PRO + Trailing SL + Fees + RSI/VOL + Commodities Started...")
+    log("RBXAI v6.2 PRO FULL (Price + 24h% + Gainers/Losers) Started...")
     send_telegram(
         "🧠 <b>RBXAI v6.2 PRO Started!</b>\n"
-        "Features: <b>Trailing SL, Net PnL Fees, RSI+VOL, Dynamic Risk</b>\n"
+        "Features: <b>Live Price, 24h %, Trailing SL, Fees, RSI+VOL</b>\n"
         "Assets: <b>Crypto + GOLD, SILVER, CRUDE OIL</b>"
     )
 
@@ -605,6 +622,7 @@ def run_bot():
                 "price": info["price"],
                 "dir": info["direction"],
                 "type": "COMMODITY" if is_comm else "CRYPTO",
+                "change_pct": get_24h_change(sym, is_commodity=is_comm),
             }
             if info["radar_pct"] > top_pct:
                 top_pct = info["radar_pct"]
