@@ -201,6 +201,31 @@
                     <div class="text-xs font-bold text-white">BNB/USDT</div>
                     <div id="price-BNBUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
                 </button>
+                <button onclick="loadChart('BINANCE:SUIUSDT', 'SUI/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
+                    <div class="text-xs font-bold text-white">SUI/USDT</div>
+                    <div id="price-SUIUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
+                </button>
+                <button onclick="loadChart('BINANCE:AVAXUSDT', 'AVAX/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
+                    <div class="text-xs font-bold text-white">AVAX/USDT</div>
+                    <div id="price-AVAXUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
+                </button>
+                <button onclick="loadChart('BINANCE:LINKUSDT', 'LINK/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
+                    <div class="text-xs font-bold text-white">LINK/USDT</div>
+                    <div id="price-LINKUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
+                </button>
+            </div>
+        </section>
+
+        <!-- 2.5 PRO: Live Signal Confidence Radar -->
+        <section class="glass-card rounded-2xl p-4 shadow-xl">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-xs font-bold text-sky-400 uppercase tracking-wider">📡 Live Signal Confidence Radar</h2>
+                <span class="text-[10px] font-semibold text-slate-400">BTC Guard ON</span>
+            </div>
+            <div id="radarGrid" class="grid grid-cols-2 gap-2 text-xs">
+                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80 text-slate-400 col-span-2 text-center">
+                    Collecting live scanner data...
+                </div>
             </div>
         </section>
 
@@ -414,6 +439,25 @@
 
                     document.getElementById("activeTradeText").textContent = stats.active_trade || "SCANNING MARKET...";
                     document.getElementById("botLogBox").textContent = stats.last_log || "Waiting for live bot scan data...";
+
+                    // 2.5 PRO: Live Signal Confidence Radar Render
+                    const radarGrid = document.getElementById("radarGrid");
+                    if (radarGrid && stats.radar) {
+                        const entries = Object.entries(stats.radar);
+                        radarGrid.innerHTML = entries.map(([sym, info]) => {
+                            const pct = info.pct || 0;
+                            const badgeCls = pct >= 75 ? "text-amber-400 border-amber-500/40 bg-amber-500/10" : "text-sky-400 border-slate-700 bg-slate-800/50";
+                            return `
+                                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80 flex items-center justify-between">
+                                    <div>
+                                        <div class="font-bold text-white">${sym.replace("USDT","")}</div>
+                                        <div class="text-[10px] text-slate-400">${info.status}</div>
+                                    </div>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${badgeCls}">${pct}%</span>
+                                </div>
+                            `;
+                        }).join("");
+                    }
                 }
 
                 // Trade History Table Render & 2.0 Analytics
@@ -485,7 +529,7 @@
         }
 
         async function fetchDirectCryptoPrices() {
-            const symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT"];
+            const symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT", "ADAUSDT"];
             for (const sym of symbols) {
                 try {
                     const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${sym}`);
