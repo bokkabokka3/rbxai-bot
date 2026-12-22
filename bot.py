@@ -21,7 +21,9 @@ DELTA_BASE_URL = os.environ.get("DELTA_BASE_URL", "https://api.india.delta.excha
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
-SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT"]
+CRYPTO_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT"]
+COMMODITY_MAP = {"XAUUSD": "GC=F", "XAGUSD": "SI=F", "CRUDEOIL": "CL=F"}
+ALL_TRADE_SYMBOLS = CRYPTO_SYMBOLS + ["XAUUSD", "XAGUSD"]
 
 virtual_balance = 1000.0
 virtual_pnl = 0.0
@@ -67,19 +69,63 @@ def send_telegram_alert(message):
     except Exception as e:
         return False, str(e)
 
-# --- Indicators & Data Fetching (Binance Vision API) ---
+# --- Unified Data Fetching (Crypto: Binance Vision, Gold/Silver: Yahoo Finance) ---
 def get_klines(symbol, interval="1h", limit=250):
-    pair = symbol.replace("/", "").replace("USDT", "") + "USDT"
-    url = f"https://data-api.binance.vision/api/v3/klines?symbol={pair}&interval={interval}&limit={limit}"
-    try:
-        res = requests.get(url, timeout=8)
-        if res.status_code == 200:
-            return res.json()
-    except Exception:
-        pass
-    return []
+    if symbol in COMMODITY_MAP:
+        y_sym = COMMODITY_MAP[symbol]
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{y_sym}?interval=1h&range=1mo"
+        try:
+            res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            if res.status_code == 200:
+                result = res.json()["chart"]["result"][0]
+                q = result["indicators"]["quote"][0]
+                opens = q.get("open", [])
+                highs = q.get("high", [])
+                lows = q.get("low", [])
+                closes = q.get("close", [])
+                vols = q.get("volume", [])
+                klines = []
+                for o, h, l, c, v in zip(opens, highs, lows, closes, vols):
+                    if o is not None and h is not None and l is not None and c is not None:
+                        klines.append([0, o, h, l, c, v if v is not None else 0])
+                return klines[-limit:]
+        except Exception:
+            pass
+        return []
+    else:
+        pair = symbol.replace("/", "").replace("USDT", "") + "USDT"
+        url = f"https://data-api.binance.vision/api/v3/klines?symbol={pair}&interval={interval}&limit={limit}"
+        try:
+            res = requests.get(url, timeout=8)
+            if res.status_code == 200:
+                return res.json()
+        except Exception:
+            pass
+        return []
 
 def get_1year_klines(symbol, interval="1h", target_candles=8760):
+    if symbol in COMMODITY_MAP:
+        y_sym = COMMODITY_MAP[symbol]
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{y_sym}?interval=1h&range=1y"
+        try:
+            res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+            if res.status_code == 200:
+                result = res.json()["chart"]["result"][0]
+                q = result["indicators"]["quote"][0]
+                opens = q.get("open", [])
+                highs = q.get("high", [])
+                lows = q.get("low", [])
+                closes = q.get("close", [])
+                vols = q.get("volume", [])
+                klines = []
+                for o, h, l, c, v in zip(opens, highs, lows, closes, vols):
+                    if o is not None and h is not None and l is not None and c is not None:
+                        klines.append([0, o, h, l, c, v if v is not None else 0])
+                return klines
+        except Exception:
+            pass
+        return []
+
     pair = symbol.replace("/", "").replace("USDT", "") + "USDT"
     all_klines = []
     end_time = None
@@ -142,13 +188,25 @@ def btc_guard_safe():
     return abs((close_p - open_p) / open_p) * 100 < 1.0
 
 def strict_trade_filter(symbol, side):
-    """EMA 9/21 క్రాస్‌ఓవర్ + EMA 200 ట్రెండ్ + RSI(14) + BTC గార్డ్"""
-    if symbol != "BTCUSDT" and not btc_guard_safe():
+    """SOLUSDT: EMA50 + 1.5x Vol | మిగతావి (BTC, ETH, XAUUSD, XAGUSD): EMA 9/21/200 + RSI"""
+    if symbol in CRYPTO_SYMBOLS and symbol != "BTCUSDT" and not btc_guard_safe():
         return False, "BTC Guard Active (±1% spike)"
+
     klines = get_klines(symbol, interval="1h", limit=250)
-    if len(klines) < 210:
+    if len(klines) < 205:
         return False, "Not enough data"
     closes = [float(k[4]) for k in klines]
+    volumes = [float(k[5]) for k in klines]
+
+    if symbol == "SOLUSDT":
+        ema50 = calc_ema_list(closes, 50)[-1]
+        avg_vol = sum(volumes[-21:-1]) / 20
+        if side == "LONG" and closes[-1] > ema50 and volumes[-1] >= avg_vol * 1.5:
+            return True, "SOL EMA50 + 1.5x Vol OK"
+        if side == "SHORT" and closes[-1] < ema50 and volumes[-1] >= avg_vol * 1.5:
+            return True, "SOL EMA50 + 1.5x Vol OK"
+        return False, "SOL filter not met"
+
     ema9 = calc_ema_list(closes, 9)
     ema21 = calc_ema_list(closes, 21)
     ema200 = calc_ema_list(closes, 200)
@@ -156,22 +214,15 @@ def strict_trade_filter(symbol, side):
     curr_price = closes[-1]
 
     if side == "LONG":
-        if curr_price <= ema200[-1]:
-            return False, "Below EMA200"
-        if not (ema9[-1] > ema21[-1]):
-            return False, "EMA9 not above EMA21"
-        if not (50 <= rsi <= 70):
-            return False, f"RSI {rsi:.1f} not in 50-70"
+        if curr_price <= ema200[-1]: return False, "Below EMA200"
+        if not (ema9[-1] > ema21[-1]): return False, "EMA9 not above EMA21"
+        if not (50 <= rsi <= 70): return False, f"RSI {rsi:.1f} not in 50-70"
     else:
-        if curr_price >= ema200[-1]:
-            return False, "Above EMA200"
-        if not (ema9[-1] < ema21[-1]):
-            return False, "EMA9 not below EMA21"
-        if not (30 <= rsi <= 50):
-            return False, f"RSI {rsi:.1f} not in 30-50"
+        if curr_price >= ema200[-1]: return False, "Above EMA200"
+        if not (ema9[-1] < ema21[-1]): return False, "EMA9 not below EMA21"
+        if not (30 <= rsi <= 50): return False, f"RSI {rsi:.1f} not in 30-50"
     return True, "EMA 9/21/200 + RSI OK"
 
-# --- గత 1 సంవత్సరం డేటాపై బ్యాక్‌టెస్ట్ పోలిక ---
 def simulate_strategy(klines, mode="ema9_21_200", start_bal=1000.0):
     closes = [float(k[4]) for k in klines]
     highs = [float(k[2]) for k in klines]
@@ -184,7 +235,7 @@ def simulate_strategy(klines, mode="ema9_21_200", start_bal=1000.0):
     ema200_list = calc_ema_list(closes, 200)
     rsi_list = calc_rsi_list(closes, 14)
 
-    sl_pct, tp_pct = 0.015, 0.03  # 1:2 Risk-Reward
+    sl_pct, tp_pct = 0.015, 0.03
     balance, wins, losses = start_bal, 0, 0
     in_trade, side, sl, tp = False, "", 0, 0
 
@@ -204,7 +255,7 @@ def simulate_strategy(klines, mode="ema9_21_200", start_bal=1000.0):
 
         if mode == "old_ema50":
             avg_vol = sum(vols[i-20:i]) / 20
-            vol_spike = vols[i] >= avg_vol * 1.5
+            vol_spike = avg_vol > 0 and vols[i] >= avg_vol * 1.5
             if vol_spike and closes[i] > ema50_list[i] and closes[i] > closes[i-1]:
                 in_trade, side = True, "LONG"
                 sl, tp = closes[i] * (1 - sl_pct), closes[i] * (1 + tp_pct)
@@ -212,7 +263,6 @@ def simulate_strategy(klines, mode="ema9_21_200", start_bal=1000.0):
                 in_trade, side = True, "SHORT"
                 sl, tp = closes[i] * (1 + sl_pct), closes[i] * (1 - tp_pct)
         else:
-            # EMA 9/21 క్రాస్‌ఓవర్ + EMA 200 ట్రెండ్ + RSI(14)
             cross_up = ema9_list[i-1] <= ema21_list[i-1] and ema9_list[i] > ema21_list[i]
             cross_down = ema9_list[i-1] >= ema21_list[i-1] and ema9_list[i] < ema21_list[i]
             rsi = rsi_list[i]
@@ -236,7 +286,7 @@ def simulate_strategy(klines, mode="ema9_21_200", start_bal=1000.0):
 
 def run_1year_comparison(symbol="BTCUSDT"):
     klines = get_1year_klines(symbol, interval="1h", target_candles=8760)
-    if len(klines) < 500:
+    if len(klines) < 250:
         return {"error": f"Insufficient data ({len(klines)} candles)"}
     return {
         "candles_tested": len(klines),
@@ -245,10 +295,9 @@ def run_1year_comparison(symbol="BTCUSDT"):
     }
 
 def get_live_price(symbol):
-    yahoo_map = {"XAUUSD": "GC=F", "XAGUSD": "SI=F", "CRUDEOIL": "CL=F"}
     try:
-        if symbol in yahoo_map:
-            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_map[symbol]}?interval=1m&range=1d"
+        if symbol in COMMODITY_MAP:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{COMMODITY_MAP[symbol]}?interval=1m&range=1d"
             res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
             if res.status_code == 200:
                 return round(float(res.json()["chart"]["result"][0]["meta"].get("regularMarketPrice", 0)), 2)
@@ -328,7 +377,7 @@ def bot_loop():
             leverage = int(settings.get("leverage", 15))
             prices_map = {}
 
-            for sym in SYMBOLS + ["XAUUSD", "XAGUSD", "CRUDEOIL"]:
+            for sym in CRYPTO_SYMBOLS + ["XAUUSD", "XAGUSD", "CRUDEOIL"]:
                 p = get_live_price(sym)
                 if p is not None:
                     prices_map[sym] = p
@@ -352,7 +401,7 @@ def bot_loop():
 
             if status == "ACTIVE" and settings.get("auto_pilot", True) and len(active_trades) < 2:
                 open_syms = [t["symbol"] for t in active_trades]
-                for sym in SYMBOLS:
+                for sym in ALL_TRADE_SYMBOLS:
                     if sym in open_syms or sym not in prices_map:
                         continue
                     for side in ["LONG", "SHORT"]:
@@ -370,7 +419,7 @@ def bot_loop():
                                     "leverage": leverage, "breakeven_done": False, "live_price": m_price, "live_pnl": 0.0
                                 })
                                 last_tg_signal_time[sym] = now
-                                send_telegram_alert(f"🚀 <b>AUTO {side} {sym}</b>\nEntry: ${m_price} | TP: ${tp} | SL: ${sl}\nFilter: EMA 9/21/200 + RSI OK")
+                                send_telegram_alert(f"🚀 <b>AUTO {side} {sym}</b>\nEntry: ${m_price} | TP: ${tp} | SL: ${sl}\nFilter: {reason}")
                                 break
                     if len(active_trades) >= 2:
                         break
@@ -440,7 +489,7 @@ def telegram_test():
 
 @app.route("/backtest")
 def backtest_endpoint():
-    results = {coin: run_1year_comparison(coin) for coin in ["BTCUSDT", "ETHUSDT", "SOLUSDT"]}
+    results = {coin: run_1year_comparison(coin) for coin in ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XAUUSD", "XAGUSD"]}
     return jsonify(results)
 
 threading.Thread(target=bot_loop, daemon=True).start()
