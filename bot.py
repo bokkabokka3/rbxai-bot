@@ -1,15 +1,42 @@
-
 import os
 import time
 import threading
 import requests
 from datetime import datetime
-from flask import Flask
+from flask import Flask, jsonify
 
 app = Flask(__name__)
 
 # Firebase Realtime Database URL
 FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com/rbxai_bot"
+
+# Step 3: Instant Telegram Alerts (Render Environment Variables లో సెట్ చెయ్)
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+last_tg_signal_time = {}
+
+def send_telegram_alert(message):
+    """ఫోన్ లాక్‌లో ఉన్నా Instant Telegram మెసేజ్ పంపిస్తుంది"""
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("Telegram Error: Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID in Render Environment!")
+        return False, "Missing Token or Chat ID"
+    try:
+        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": message,
+            "parse_mode": "HTML"
+        }
+        res = requests.post(url, json=payload, timeout=8)
+        if res.status_code == 200:
+            print("Telegram Alert Sent Successfully!")
+            return True, "Sent"
+        else:
+            print("Telegram API Error:", res.text)
+            return False, res.text
+    except Exception as e:
+        print("Telegram Alert Exception:", e)
+        return False, str(e)
 
 # 2.5 PRO: Crypto + Commodities (PAXG=Gold, XAGUSD=Silver, CRUDEOIL=WTI Crude Oil)
 SYMBOLS = [
@@ -26,7 +53,20 @@ trade_count = 0
 
 @app.route("/")
 def home():
-    return "RBXAI SMC+ICT Bot 2.5 PRO (Crypto + Commodities) is running 24/7!"
+    return "RBXAI SMC+ICT Bot 3.0 PRO (Crypto + Commodities + Telegram) is running 24/7!"
+
+@app.route("/telegram-test")
+def telegram_test():
+    ok, detail = send_telegram_alert(
+        "✅ <b>RBXAI 3.0 PRO Test Alert!</b>\n"
+        "నీ Telegram Bot & Render Server 100% పర్ఫెక్ట్‌గా కనెక్ట్ అయ్యాయి! 🔥"
+    )
+    return jsonify({
+        "ok": ok,
+        "detail": detail,
+        "has_token": bool(TELEGRAM_BOT_TOKEN),
+        "has_chat_id": bool(TELEGRAM_CHAT_ID)
+    })
 
 def get_settings():
     try:
@@ -69,6 +109,13 @@ def record_closed_trade(symbol, side, entry, exit_price, pnl):
         requests.post(f"{FIREBASE_URL}/history.json", json=payload, timeout=5)
     except Exception:
         pass
+    icon = "✅ WIN (TP)" if pnl >= 0 else "❌ LOSS (SL)"
+    send_telegram_alert(
+        f"<b>{icon} — {symbol}</b>\n"
+        f"Side: <b>{side}</b>\n"
+        f"Entry: ${entry:.4f} → Exit: ${exit_price:.4f}\n"
+        f"PnL: <b>${pnl:+.2f}</b>"
+    )
 
 def get_live_price(symbol):
     """US సర్వర్లలో కూడా బ్లాక్ అవ్వకుండా Yahoo Finance & Coinbase నుండి ప్రైస్ తెస్తుంది"""
@@ -160,6 +207,11 @@ def push_stats_to_firebase(radar_data, prices_map, last_log, active_text):
 def bot_loop():
     global virtual_balance, virtual_pnl, active_trade
     print("RBXAI Bot 3.0 PRO Real-Time Engine Started...")
+    send_telegram_alert(
+        "🚀 <b>RBXAI Bot 3.0 PRO is LIVE!</b>\n"
+        "13 Pairs + Gold/Silver/Oil స్కానర్ యాక్టివ్‌లో ఉంది.\n"
+        "<b>100% SIGNAL</b> లేదా ట్రేడ్ అలర్ట్ రాగానే ఇక్కడికి మెసేజ్ వస్తుంది!"
+    )
     while True:
         try:
             settings = get_settings()
@@ -178,7 +230,19 @@ def bot_loop():
                     price_history[sym].append(price)
                     if len(price_history[sym]) > 30:
                         price_history[sym].pop(0)
-                radar_data[sym] = compute_radar_score(price, price_history[sym])
+                score_info = compute_radar_score(price, price_history[sym])
+                radar_data[sym] = score_info
+
+                # 100% SIGNAL రాగానే Telegram Alert (5 నిమిషాల కూల్‌డౌన్‌తో)
+                if score_info.get("pct", 0) >= 100:
+                    now_ts = time.time()
+                    if now_ts - last_tg_signal_time.get(sym, 0) > 300:
+                        last_tg_signal_time[sym] = now_ts
+                        send_telegram_alert(
+                            f"🔥 <b>100% SIGNAL ALERT: {sym}</b>\n"
+                            f"Price: <b>${score_info['price']}</b>\n"
+                            f"Status: {score_info['status']}"
+                        )
 
             # 1. Panic Close Check
             if panic_close and active_trade:
@@ -208,6 +272,12 @@ def bot_loop():
                         "symbol": m_sym, "side": m_side, "entry": m_price,
                         "sl": sl, "tp": tp, "margin": margin, "leverage": leverage
                     }
+                    send_telegram_alert(
+                        f"⚡ <b>TRADE OPENED: {m_side} {m_sym}</b>\n"
+                        f"Entry: <b>${m_price}</b>\n"
+                        f"SL: ${sl} | TP: ${tp}\n"
+                        f"Margin: ${margin} | Lev: {leverage}x"
+                    )
                     clear_manual_order()
 
             # 3. Monitor Active Trade Live PnL & SL/TP
