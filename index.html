@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>RBXAI Crypto Terminal</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         body {
@@ -84,6 +85,19 @@
         <!-- Status Message Toast -->
         <div id="toastBox" class="hidden rounded-xl px-4 py-2.5 text-sm font-medium border transition-all"></div>
 
+        <!-- 3.0 PRO: Dual Live Open Positions (Slot 1 & Slot 2 - Tap to Open Chart) -->
+        <section id="openPositionsSection" class="glass-card rounded-2xl p-4 shadow-xl space-y-2.5">
+            <div class="flex items-center justify-between">
+                <h2 class="text-xs font-bold text-emerald-400 uppercase tracking-wider">⚡ Live Open Positions (Dual 50/50)</h2>
+                <span id="openSlotsBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">0 / 2 ACTIVE</span>
+            </div>
+            <div id="openPositionsContainer" class="grid grid-cols-1 gap-2.5 text-xs">
+                <div class="bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80 text-center text-slate-400">
+                    No active trades. Bot is scanning for 100% Signals...
+                </div>
+            </div>
+        </section>
+
         <!-- 3.0 PRO: Real-Time Market Sessions, Kill-Zone & Fear/Greed Bar -->
         <section class="glass-card rounded-2xl p-3.5 shadow-xl space-y-2.5">
             <div class="flex items-center justify-between text-[11px]">
@@ -110,94 +124,24 @@
             </div>
         </section>
 
-        <!-- Balance & PnL Card -->
-        <section class="glass-card rounded-2xl p-4 shadow-xl">
-            <div class="flex items-center justify-between mb-3">
-                <span id="accountHeaderLabel" class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Virtual Account (Demo)</span>
-                <span id="botStatusPill" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300">
-                    PAUSED
-                </span>
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-                <div class="bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80">
-                    <div id="balanceLabel" class="text-xs text-slate-400 mb-1">Virtual Balance</div>
-                    <div id="balanceText" class="text-xl font-extrabold text-white">$100.00</div>
-                </div>
-                <div class="bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80">
-                    <div id="pnlLabel" class="text-xs text-slate-400 mb-1">Total PnL</div>
-                    <div id="pnlText" class="text-xl font-extrabold text-emerald-400">$0.00</div>
-                </div>
-            </div>
-
-            <!-- Delta Exchange Full Wallet Breakdown (Visible in LIVE MODE) -->
-            <div id="livePortfolioBox" class="hidden mt-3 bg-[#0b0e14] rounded-xl p-3 border border-emerald-500/30 space-y-2">
-                <div class="flex items-center justify-between text-xs">
-                    <span class="text-slate-400">Delta Total / Avail USD:</span>
-                    <span id="liveUsdtFuturesText" class="font-bold text-emerald-400">$0.00 / $0.00</span>
-                </div>
-                <div class="flex items-start justify-between text-xs gap-2">
-                    <span class="text-slate-400 shrink-0">Assets:</span>
-                    <span id="liveHoldingsText" class="font-semibold text-sky-300 text-right">No Active Coins</span>
-                </div>
-            </div>
-
-            <div class="mt-3 bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80 flex items-center justify-between">
-                <span class="text-xs text-slate-400">Active Trade</span>
-                <span id="activeTradeText" class="text-xs font-bold text-amber-400 truncate max-w-[65%]">SCANNING MARKET...</span>
-            </div>
-        </section>
-
-        <!-- Bot Controls -->
-        <section class="glass-card rounded-2xl p-4 space-y-3">
+        <!-- 3.0 PRO: Live Risk & Liquidation Calculator -->
+        <section class="glass-card rounded-2xl p-4 shadow-xl space-y-2.5">
             <div class="flex items-center justify-between">
-                <span class="text-sm font-semibold text-white">Bot Engine Control</span>
-                <button id="toggleBotBtn" onclick="toggleBotStatus()" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition active:scale-95">
-                    START BOT
-                </button>
+                <h2 class="text-xs font-bold text-rose-400 uppercase tracking-wider">🧮 Live Risk & Liquidation Calculator</h2>
+                <span class="text-[10px] font-semibold text-slate-400">Auto-Synced</span>
             </div>
-            <div class="grid grid-cols-2 gap-2.5">
-                <button onclick="setMode('PAPER')" class="py-2.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white transition active:scale-95">
-                    PAPER MODE
-                </button>
-                <button onclick="setMode('LIVE')" class="py-2.5 rounded-xl text-xs font-bold bg-emerald-700 hover:bg-emerald-600 text-white transition active:scale-95">
-                    LIVE MODE
-                </button>
-            </div>
-            <button onclick="triggerPanicClose()" class="w-full py-3 rounded-xl text-xs font-extrabold tracking-wide bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-900/30 transition active:scale-95">
-                PANIC CLOSE ALL
-            </button>
-            <!-- 2.0: AI Auto-Pilot Switch -->
-            <div class="flex items-center justify-between bg-[#0b0e14] rounded-xl px-3 py-2.5 border border-slate-800/80">
-                <div>
-                    <div class="text-xs font-bold text-white">🤖 AI Auto-Pilot Mode</div>
-                    <div class="text-[10px] text-slate-400">Auto-execute A+ setups without approval</div>
+            <div class="grid grid-cols-3 gap-2.5 text-center">
+                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80">
+                    <div class="text-[10px] text-slate-400">Position Size</div>
+                    <div id="calcPosSize" class="text-sm font-extrabold text-sky-400 mt-0.5">$1,125</div>
                 </div>
-                <button id="autoPilotBtn" onclick="toggleAutoPilot()" class="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700 transition active:scale-95">
-                    MANUAL
-                </button>
-            </div>
-            <div class="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-3">
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <span class="text-[11px] font-semibold text-slate-400">Leverage (Auto-Pilot)</span>
-                        <span id="activeLevBadge" class="text-[10px] font-bold text-amber-400">15x</span>
-                    </div>
-                    <div class="grid grid-cols-3 gap-1">
-                        <button id="lev-btn-15" onclick="patchSettings({leverage: 15}, 'Leverage set to 15x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">15x</button>
-                        <button id="lev-btn-20" onclick="patchSettings({leverage: 20}, 'Leverage set to 20x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">20x</button>
-                        <button id="lev-btn-25" onclick="patchSettings({leverage: 25}, 'Leverage set to 25x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">25x</button>
-                    </div>
+                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80">
+                    <div class="text-[10px] text-slate-400">Est. SL Risk (0.8%)</div>
+                    <div id="calcSlRisk" class="text-sm font-extrabold text-rose-400 mt-0.5">$9.00</div>
                 </div>
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <span class="text-[11px] font-semibold text-slate-400">Capital % (Auto-Pilot)</span>
-                        <span id="activeSizeBadge" class="text-[10px] font-bold text-indigo-400">75%</span>
-                    </div>
-                    <div class="grid grid-cols-3 gap-1">
-                        <button id="size-btn-50" onclick="patchSettings({size_pct: 50}, 'Capital set to 50% (50% Reserve)')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">50%</button>
-                        <button id="size-btn-75" onclick="patchSettings({size_pct: 75}, 'Capital set to 75% (25% Reserve)')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">75%</button>
-                        <button id="size-btn-100" onclick="patchSettings({size_pct: 100}, 'Capital set to 100% (Full Capital)')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">100%</button>
-                    </div>
+                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80">
+                    <div class="text-[10px] text-slate-400">Liq. Distance</div>
+                    <div id="calcLiqDist" class="text-sm font-extrabold text-amber-400 mt-0.5">~6.67%</div>
                 </div>
             </div>
         </section>
@@ -217,6 +161,27 @@
                 </div>
             </div>
             <div id="tvChartContainer" class="w-full h-[270px] rounded-xl overflow-hidden border border-slate-800 bg-[#0b0e14]"></div>
+            <!-- Live Position Levels Overlay (Entry / SL / TP) for Selected Chart -->
+            <div id="chartPositionOverlay" class="hidden bg-[#0b0e14] rounded-xl p-2.5 border border-slate-700/80 space-y-1.5 text-[11px]">
+                <div class="flex items-center justify-between">
+                    <span id="ovHeader" class="font-extrabold text-amber-400">● ACTIVE POSITION ON CHART</span>
+                    <span id="ovLivePnl" class="font-extrabold text-emerald-400">$0.00</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="rounded-lg bg-emerald-500/10 border border-emerald-500/30 py-1 px-1.5">
+                        <div class="text-[9px] text-emerald-300 uppercase">🎯 Target (TP)</div>
+                        <div id="ovTp" class="font-bold text-emerald-400">--</div>
+                    </div>
+                    <div class="rounded-lg bg-sky-500/10 border border-sky-500/30 py-1 px-1.5">
+                        <div class="text-[9px] text-sky-300 uppercase">📍 Entry</div>
+                        <div id="ovEntry" class="font-bold text-sky-400">--</div>
+                    </div>
+                    <div class="rounded-lg bg-rose-500/10 border border-rose-500/30 py-1 px-1.5">
+                        <div class="text-[9px] text-rose-300 uppercase">🛑 Stop Loss</div>
+                        <div id="ovSl" class="font-bold text-rose-400">--</div>
+                    </div>
+                </div>
+            </div>
             <div class="grid grid-cols-2 gap-2.5 pt-1">
                 <button onclick="executeManualQuickTrade('LONG')" class="py-2.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30 transition active:scale-95">
                     ⚡ QUICK LONG (BUY)
@@ -295,7 +260,7 @@
             </div>
         </section>
 
-        <!-- 2.5 PRO: Live Signal Confidence Radar -->
+        <!-- 3.0 PRO: Live Signal Confidence Radar -->
         <section class="glass-card rounded-2xl p-4 shadow-xl">
             <div class="flex items-center justify-between mb-3">
                 <h2 class="text-xs font-bold text-sky-400 uppercase tracking-wider">📡 Live Signal Confidence Radar</h2>
@@ -308,10 +273,10 @@
             </div>
         </section>
 
-        <!-- 2.0: Win Rate & Analytics Dashboard -->
+        <!-- 3.0 PRO: Win Rate & Analytics Dashboard -->
         <section class="glass-card rounded-2xl p-4 shadow-xl">
             <div class="flex items-center justify-between mb-3">
-                <h2 class="text-xs font-bold text-amber-400 uppercase tracking-wider">📈 2.0 Performance Analytics</h2>
+                <h2 class="text-xs font-bold text-amber-400 uppercase tracking-wider">📈 3.0 PRO Performance Analytics</h2>
                 <span class="text-[10px] font-semibold text-slate-400">Live Stats</span>
             </div>
             <div class="grid grid-cols-3 gap-2.5 text-center">
@@ -326,6 +291,16 @@
                 <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80">
                     <div class="text-[10px] text-slate-400">Wins / Losses</div>
                     <div id="statWL" class="text-sm font-extrabold text-white mt-0.5">0 / 0</div>
+                </div>
+            </div>
+            <!-- 3.0 PRO: Live Equity Growth Curve -->
+            <div class="mt-3 bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Equity Growth Curve ($100 Base)</span>
+                    <span id="equityLatestText" class="text-[10px] font-extrabold text-emerald-400">$100.00</span>
+                </div>
+                <div class="w-full h-[140px]">
+                    <canvas id="equityChart"></canvas>
                 </div>
             </div>
         </section>
@@ -381,12 +356,150 @@
         let currentInterval = "5";
         let lastAlertedTime = null;
         let audioCtx = null;
+        let equityChartInstance = null;
+        let latestActiveTrades = [];
+
+        function getTvSymbolForBot(botSym) {
+            const map = {
+                "PAXGUSDT": { tv: "TVC:GOLD", label: "GOLD (XAU)" },
+                "XAGUSD": { tv: "TVC:SILVER", label: "SILVER (XAG)" },
+                "CRUDEOIL": { tv: "TVC:USOIL", label: "CRUDE OIL" }
+            };
+            if (map[botSym]) return map[botSym];
+            return { tv: `BINANCE:${botSym}`, label: botSym.replace("USDT", "/USDT") };
+        }
 
         function renderTradingViewChart() {
             const container = document.getElementById("tvChartContainer");
             if (!container) return;
-            const src = `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(currentTvSymbol)}&interval=${currentInterval}&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=131722&studies=[]&theme=dark&style=1&timezone=Asia%2FKolkata&withdateranges=0&hide_volume=0`;
-            container.innerHTML = `<iframe src="${src}" class="w-full h-full border-0" allowtransparency="true" scrolling="no"></iframe>`;
+            const src = `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(currentTvSymbol)}&interval=${encodeURIComponent(currentInterval)}&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0e14&theme=dark&style=1&timezone=Asia%2FKolkata&locale=en`;
+            container.innerHTML = `<iframe src="${src}" class="w-full h-full border-0" allowtransparency="true" scrolling="no" allowfullscreen></iframe>`;
+            updateChartPositionOverlay();
+        }
+
+        function updateChartPositionOverlay() {
+            const overlay = document.getElementById("chartPositionOverlay");
+            if (!overlay) return;
+            const match = (latestActiveTrades || []).find(t => t.symbol === currentBotSymbol);
+            if (!match) {
+                overlay.classList.add("hidden");
+                return;
+            }
+            overlay.classList.remove("hidden");
+            const isWin = (parseFloat(match.live_pnl) || 0) >= 0;
+            const beTag = match.breakeven_done ? " • 🛡️ BE ON" : "";
+            document.getElementById("ovHeader").textContent = `● ${match.side} ${match.symbol} (${match.leverage}x)${beTag}`;
+            const pnlEl = document.getElementById("ovLivePnl");
+            pnlEl.textContent = `Live: ${isWin ? "+" : ""}$${parseFloat(match.live_pnl || 0).toFixed(2)}`;
+            pnlEl.className = isWin ? "font-extrabold text-emerald-400" : "font-extrabold text-rose-400";
+            document.getElementById("ovTp").textContent = `$${match.tp}`;
+            document.getElementById("ovEntry").textContent = `$${match.entry}`;
+            document.getElementById("ovSl").textContent = `$${match.sl}`;
+        }
+
+        function renderOpenPositions(trades) {
+            latestActiveTrades = Array.isArray(trades) ? trades : [];
+            const badge = document.getElementById("openSlotsBadge");
+            const container = document.getElementById("openPositionsContainer");
+            if (badge) {
+                badge.textContent = `${latestActiveTrades.length} / 2 ACTIVE`;
+                badge.className = latestActiveTrades.length > 0
+                    ? "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
+                    : "px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700";
+            }
+            if (!container) return;
+            if (latestActiveTrades.length === 0) {
+                container.innerHTML = `<div class="bg-[#0b0e14] rounded-xl p-3 border border-slate-800/80 text-center text-slate-400">No active trades. Bot is scanning for 100% Signals...</div>`;
+                updateChartPositionOverlay();
+                return;
+            }
+            container.innerHTML = latestActiveTrades.map((t, i) => {
+                const pnl = parseFloat(t.live_pnl) || 0;
+                const isWin = pnl >= 0;
+                const sideCls = t.side === "LONG"
+                    ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
+                    : "bg-rose-500/20 text-rose-400 border-rose-500/30";
+                const info = getTvSymbolForBot(t.symbol);
+                const beBadge = t.breakeven_done ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold">🛡️ BE</span>` : "";
+                return `
+                    <div onclick="loadChart('${info.tv}', '${info.label}', '${t.symbol}')" class="cursor-pointer bg-[#0b0e14] hover:border-sky-400 rounded-xl p-3 border border-slate-700/90 transition active:scale-[0.99] space-y-2">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] font-bold text-slate-400">SLOT ${t.slot || (i + 1)}</span>
+                                <span class="font-extrabold text-white text-sm">${info.label}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${sideCls}">${t.side} ${t.leverage}x</span>
+                                ${beBadge}
+                            </div>
+                            <span class="text-sm font-extrabold ${isWin ? 'text-emerald-400' : 'text-rose-400'}">${isWin ? '+' : ''}$${pnl.toFixed(2)}</span>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1.5 text-[10px] text-center">
+                            <div class="bg-slate-900/80 rounded-lg py-1"><div class="text-slate-500">Entry</div><div class="font-bold text-sky-400">$${t.entry}</div></div>
+                            <div class="bg-slate-900/80 rounded-lg py-1"><div class="text-slate-500">Live</div><div class="font-bold text-white">$${t.live_price || t.entry}</div></div>
+                            <div class="bg-slate-900/80 rounded-lg py-1"><div class="text-slate-500">TP</div><div class="font-bold text-emerald-400">$${t.tp}</div></div>
+                            <div class="bg-slate-900/80 rounded-lg py-1"><div class="text-slate-500">SL</div><div class="font-bold text-rose-400">$${t.sl}</div></div>
+                        </div>
+                        <div class="text-[10px] text-sky-400 font-semibold text-right">📈 Tap to view live chart & levels →</div>
+                    </div>
+                `;
+            }).join("");
+            updateChartPositionOverlay();
+        }
+
+        function renderEquityChart(records) {
+            const canvas = document.getElementById("equityChart");
+            if (!canvas || typeof Chart === "undefined") return;
+
+            const chronological = [...records].reverse();
+            let running = 100.0;
+            const labels = ["Start"];
+            const values = [100.0];
+
+            chronological.forEach((r, idx) => {
+                running += (parseFloat(r.pnl) || 0);
+                labels.push(r.time || `#${idx + 1}`);
+                values.push(parseFloat(running.toFixed(2)));
+            });
+
+            const latestEl = document.getElementById("equityLatestText");
+            if (latestEl) {
+                latestEl.textContent = `$${running.toFixed(2)}`;
+                latestEl.className = running >= 100 ? "text-[10px] font-extrabold text-emerald-400" : "text-[10px] font-extrabold text-rose-400";
+            }
+
+            if (equityChartInstance) {
+                equityChartInstance.data.labels = labels;
+                equityChartInstance.data.datasets[0].data = values;
+                equityChartInstance.update();
+                return;
+            }
+
+            const ctx = canvas.getContext("2d");
+            equityChartInstance = new Chart(ctx, {
+                type: "line",
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: "Equity ($)",
+                        data: values,
+                        borderColor: "#10b981",
+                        backgroundColor: "rgba(16, 185, 129, 0.12)",
+                        borderWidth: 2,
+                        pointRadius: 2.5,
+                        pointBackgroundColor: "#34d399",
+                        fill: true,
+                        tension: 0.35
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: "#64748b", font: { size: 9 } }, grid: { display: false } },
+                        y: { ticks: { color: "#64748b", font: { size: 9 } }, grid: { color: "#1e293b" } }
+                    }
+                }
+            });
         }
 
         function loadChart(tvSymbol, label, botSym = null) {
@@ -594,6 +707,10 @@
                     });
                     const sizeBadgeEl = document.getElementById("activeSizeBadge");
                     if (sizeBadgeEl) sizeBadgeEl.textContent = `${activeSize}%`;
+
+                    const rawBal = (data.stats && (currentMode === "LIVE" ? data.stats.live_balance : data.stats.balance)) || "$100.00";
+                    const balNum = parseFloat(String(rawBal).replace(/[^0-9.-]+/g, "")) || 100;
+                    updateRiskCalculator(balNum, activeLev, activeSize);
                 }
 
                 // ✅ FIX: Clearly separate PAPER (Virtual) vs LIVE (Delta Exchange Real) Balances
@@ -631,7 +748,7 @@
 
                     document.getElementById("activeTradeText").textContent = stats.active_trade || "SCANNING MARKET...";
                     document.getElementById("botLogBox").textContent = stats.last_log || "Waiting for live bot scan data...";
-
+                    renderOpenPositions(stats.active_trades || []);
                     // ✅ FIX: Update SILVER (XAGUSD) & CRUDE OIL live prices from Firebase
                     const silverEl = document.getElementById("price-XAGUSD");
                     const oilEl = document.getElementById("price-CRUDEOIL");
@@ -705,6 +822,7 @@
                     document.getElementById("statWinRate").textContent = `${winRate}%`;
                     document.getElementById("statBestTrade").textContent = `+$${best.toFixed(2)}`;
                     document.getElementById("statWL").textContent = `${wins} / ${losses}`;
+                    renderEquityChart(records);
                     tbody.innerHTML = records.slice(0, 20).map(r => {
                         const isWin = parseFloat(r.pnl) >= 0;
                         const sideClass = r.side === "LONG" ? "text-emerald-400" : "text-rose-400";
@@ -723,6 +841,7 @@
                     }).join("");
                 } else {
                     countEl.textContent = "0 Trades";
+                    renderEquityChart([]);
                     tbody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-500">No closed trades yet.</td></tr>`;
                 }
 
