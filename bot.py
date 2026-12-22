@@ -12,12 +12,12 @@ app = Flask(__name__)
 # Firebase Realtime Database URL
 FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com/rbxai_bot"
 
-# Delta Exchange API Keys (Render Environment Variables లో సెట్ చెయ్)
+# Delta Exchange API Keys
 DELTA_API_KEY = os.environ.get("DELTA_API_KEY", "").strip()
 DELTA_API_SECRET = os.environ.get("DELTA_API_SECRET", "").strip()
 DELTA_BASE_URL = os.environ.get("DELTA_BASE_URL", "https://api.india.delta.exchange").strip()
 
-# Instant Telegram Alerts (Render Environment Variables లో సెట్ చెయ్)
+# Instant Telegram Alerts
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
@@ -68,7 +68,7 @@ def send_telegram_alert(message):
         return False, str(e)
 
 # --- Indicators & Data Fetching (Binance Vision API) ---
-def get_klines(symbol, interval="1h", limit=80):
+def get_klines(symbol, interval="1h", limit=250):
     pair = symbol.replace("/", "").replace("USDT", "") + "USDT"
     url = f"https://data-api.binance.vision/api/v3/klines?symbol={pair}&interval={interval}&limit={limit}"
     try:
@@ -80,7 +80,6 @@ def get_klines(symbol, interval="1h", limit=80):
     return []
 
 def get_1year_klines(symbol, interval="1h", target_candles=8760):
-    """గత 1 సంవత్సరం (365 రోజులు = ~8760 hourly candles) డేటాను తెస్తుంది"""
     pair = symbol.replace("/", "").replace("USDT", "") + "USDT"
     all_klines = []
     end_time = None
@@ -135,7 +134,6 @@ def calc_rsi_list(closes, period=14):
     return rsis
 
 def btc_guard_safe():
-    """గత 15 నిమిషాల్లో BTC ±1.0% కంటే ఎక్కువ ఊగితే ఆల్ట్‌కాయిన్ ట్రేడ్స్ ఆపేస్తుంది"""
     klines = get_klines("BTCUSDT", interval="15m", limit=2)
     if len(klines) < 2:
         return True
@@ -144,45 +142,53 @@ def btc_guard_safe():
     return abs((close_p - open_p) / open_p) * 100 < 1.0
 
 def strict_trade_filter(symbol, side):
-    """లైవ్ బోట్ కోసం: EMA50 ట్రెండ్ + 1.5x వాల్యూమ్ + BTC గార్డ్"""
+    """EMA 9/21 క్రాస్‌ఓవర్ + EMA 200 ట్రెండ్ + RSI(14) + BTC గార్డ్"""
     if symbol != "BTCUSDT" and not btc_guard_safe():
         return False, "BTC Guard Active (±1% spike)"
-    klines = get_klines(symbol, interval="1h", limit=80)
-    if len(klines) < 55:
+    klines = get_klines(symbol, interval="1h", limit=250)
+    if len(klines) < 210:
         return False, "Not enough data"
     closes = [float(k[4]) for k in klines]
-    volumes = [float(k[5]) for k in klines]
-    ema50 = calc_ema_list(closes, 50)[-1]
+    ema9 = calc_ema_list(closes, 9)
+    ema21 = calc_ema_list(closes, 21)
+    ema200 = calc_ema_list(closes, 200)
+    rsi = calc_rsi_list(closes, 14)[-1]
     curr_price = closes[-1]
-    avg_vol = sum(volumes[-21:-1]) / 20
-    curr_vol = volumes[-1]
 
-    if side == "LONG" and curr_price <= ema50:
-        return False, "Below 1h EMA50"
-    if side == "SHORT" and curr_price >= ema50:
-        return False, "Above 1h EMA50"
-    if curr_vol < (avg_vol * 1.5):
-        return False, "Low Volume (<1.5x avg)"
-    return True, "ALL FILTERS PASSED"
+    if side == "LONG":
+        if curr_price <= ema200[-1]:
+            return False, "Below EMA200"
+        if not (ema9[-1] > ema21[-1]):
+            return False, "EMA9 not above EMA21"
+        if not (50 <= rsi <= 70):
+            return False, f"RSI {rsi:.1f} not in 50-70"
+    else:
+        if curr_price >= ema200[-1]:
+            return False, "Above EMA200"
+        if not (ema9[-1] < ema21[-1]):
+            return False, "EMA9 not below EMA21"
+        if not (30 <= rsi <= 50):
+            return False, f"RSI {rsi:.1f} not in 30-50"
+    return True, "EMA 9/21/200 + RSI OK"
 
-# --- గత 1 సంవత్సరం డేటాపై పాత vs కొత్త బ్యాక్‌టెస్ట్ పోలిక ---
-def simulate_strategy(klines, mode="old", start_bal=1000.0):
+# --- గత 1 సంవత్సరం డేటాపై బ్యాక్‌టెస్ట్ పోలిక ---
+def simulate_strategy(klines, mode="ema9_21_200", start_bal=1000.0):
     closes = [float(k[4]) for k in klines]
     highs = [float(k[2]) for k in klines]
     lows = [float(k[3]) for k in klines]
     vols = [float(k[5]) for k in klines]
-    ema20_list = calc_ema_list(closes, 20)
+
+    ema9_list = calc_ema_list(closes, 9)
+    ema21_list = calc_ema_list(closes, 21)
     ema50_list = calc_ema_list(closes, 50)
+    ema200_list = calc_ema_list(closes, 200)
     rsi_list = calc_rsi_list(closes, 14)
 
-    if mode == "old":
-        sl_pct, tp_pct = 0.015, 0.03
-    else:
-        sl_pct, tp_pct = 0.015, 0.0225
-
+    sl_pct, tp_pct = 0.015, 0.03  # 1:2 Risk-Reward
     balance, wins, losses = start_bal, 0, 0
     in_trade, side, sl, tp = False, "", 0, 0
-    for i in range(51, len(klines)):
+
+    for i in range(201, len(klines)):
         if in_trade:
             if side == "LONG":
                 if lows[i] <= sl:
@@ -196,8 +202,8 @@ def simulate_strategy(klines, mode="old", start_bal=1000.0):
                     balance *= (1 + tp_pct); wins += 1; in_trade = False
             continue
 
-        avg_vol = sum(vols[i-20:i]) / 20
-        if mode == "old":
+        if mode == "old_ema50":
+            avg_vol = sum(vols[i-20:i]) / 20
             vol_spike = vols[i] >= avg_vol * 1.5
             if vol_spike and closes[i] > ema50_list[i] and closes[i] > closes[i-1]:
                 in_trade, side = True, "LONG"
@@ -206,12 +212,14 @@ def simulate_strategy(klines, mode="old", start_bal=1000.0):
                 in_trade, side = True, "SHORT"
                 sl, tp = closes[i] * (1 + sl_pct), closes[i] * (1 - tp_pct)
         else:
-            vol_spike = vols[i] >= avg_vol * 1.8
+            # EMA 9/21 క్రాస్‌ఓవర్ + EMA 200 ట్రెండ్ + RSI(14)
+            cross_up = ema9_list[i-1] <= ema21_list[i-1] and ema9_list[i] > ema21_list[i]
+            cross_down = ema9_list[i-1] >= ema21_list[i-1] and ema9_list[i] < ema21_list[i]
             rsi = rsi_list[i]
-            if vol_spike and closes[i] > ema20_list[i] > ema50_list[i] and (50 <= rsi <= 68):
+            if cross_up and closes[i] > ema200_list[i] and (50 <= rsi <= 70):
                 in_trade, side = True, "LONG"
                 sl, tp = closes[i] * (1 - sl_pct), closes[i] * (1 + tp_pct)
-            elif vol_spike and closes[i] < ema20_list[i] < ema50_list[i] and (32 <= rsi <= 50):
+            elif cross_down and closes[i] < ema200_list[i] and (30 <= rsi <= 50):
                 in_trade, side = True, "SHORT"
                 sl, tp = closes[i] * (1 + sl_pct), closes[i] * (1 - tp_pct)
 
@@ -232,8 +240,8 @@ def run_1year_comparison(symbol="BTCUSDT"):
         return {"error": f"Insufficient data ({len(klines)} candles)"}
     return {
         "candles_tested": len(klines),
-        "old_EMA50_1.5x_RR1_2": simulate_strategy(klines, mode="old"),
-        "new_EMA20_50_RSI_1.8x_RR1_1.5": simulate_strategy(klines, mode="new")
+        "old_EMA50_1.5x_RR1_2": simulate_strategy(klines, mode="old_ema50"),
+        "new_EMA9_21_200_RSI_RR1_2": simulate_strategy(klines, mode="ema9_21_200")
     }
 
 def get_live_price(symbol):
@@ -325,7 +333,6 @@ def bot_loop():
                 if p is not None:
                     prices_map[sym] = p
 
-            # Manual Order Check
             manual = get_manual_order()
             if manual and len(active_trades) < 2:
                 m_sym = manual.get("symbol", "BTCUSDT")
@@ -343,7 +350,6 @@ def bot_loop():
                     send_telegram_alert(f"⚡ <b>MANUAL {m_side} {m_sym}</b>\nEntry: ${m_price} | TP: ${tp} | SL: ${sl}")
                     clear_manual_order()
 
-            # Auto Signal Scan (1h EMA50 + 1.5x Vol + BTC Guard)
             if status == "ACTIVE" and settings.get("auto_pilot", True) and len(active_trades) < 2:
                 open_syms = [t["symbol"] for t in active_trades]
                 for sym in SYMBOLS:
@@ -364,12 +370,11 @@ def bot_loop():
                                     "leverage": leverage, "breakeven_done": False, "live_price": m_price, "live_pnl": 0.0
                                 })
                                 last_tg_signal_time[sym] = now
-                                send_telegram_alert(f"🚀 <b>AUTO {side} {sym}</b>\nEntry: ${m_price} | TP: ${tp} | SL: ${sl}\nFilter: 1h EMA50 + 1.5x Vol + BTC Guard OK")
+                                send_telegram_alert(f"🚀 <b>AUTO {side} {sym}</b>\nEntry: ${m_price} | TP: ${tp} | SL: ${sl}\nFilter: EMA 9/21/200 + RSI OK")
                                 break
                     if len(active_trades) >= 2:
                         break
 
-            # Manage Open Trades
             remaining_trades, summary_parts = [], []
             for t in active_trades:
                 sym = t["symbol"]
@@ -404,7 +409,6 @@ def bot_loop():
             print("Loop Error:", e)
         time.sleep(10)
 
-# --- Flask Endpoints ---
 @app.route("/")
 def home():
     return jsonify({"status": "RBXAI 3.0 PRO ONLINE", "balance": f"${virtual_balance:.2f}", "active_trades": len(active_trades)})
