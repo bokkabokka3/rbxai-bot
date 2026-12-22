@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # ==========================================
-#   RBXAI v4.0 — FULL RADAR + PAPER TRADER
+#   RBXAI v4.0 — FULL RADAR + POSITION ENGINE
 # ==========================================
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT"]
 START_EQUITY = 1000.0
@@ -17,7 +17,8 @@ MAX_OPEN_TRADES = 2
 ROUND_TRIP_FEE = 0.0004
 CHECK_INTERVAL_SEC = 30      # ప్రతి 30 సెకన్లకు రాడార్ + పొజిషన్స్ అప్‌డేట్
 
-FIREBASE_URL = "https://rajcryptoaialgo-default-rtdb.firebaseio.com"
+# ఇదే నీ అసలు Firebase URL
+FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com"
 
 equity = START_EQUITY
 daily_start_equity = START_EQUITY
@@ -203,7 +204,7 @@ def manage_open_trade(sym, info):
         if exit_reason == "SL HIT":
             cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
         del open_trades[sym]
-        firebase_patch("last_exit", {
+        firebase_patch("rbxai_bot/last_exit", {
             "symbol": sym,
             "reason": exit_reason,
             "net_pct": round(net_pct * 100, 2),
@@ -213,7 +214,7 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global bot_mode, current_day, daily_start_equity
-    log("RBXAI v4.0 Full Radar + Position Engine Started...")
+    log("RBXAI v4.0 Synced to rbxai-crypto Firebase...")
     while True:
         today = datetime.now(timezone.utc).date()
         if today != current_day:
@@ -254,7 +255,7 @@ def run_bot():
                         "pnl_pct": 0.0
                     }
                     log(f"ENTRY {info['action']} {sym} @ {info['price']} | SL: {info['sl']} | Radar: {info['radar_pct']}%")
-                    firebase_patch("signals", {
+                    firebase_patch("rbxai_bot/signals", {
                         "symbol": info["symbol"],
                         "side": info["action"],
                         "entry": info["price"],
@@ -264,7 +265,7 @@ def run_bot():
 
         if radar_list:
             radar_list.sort(key=lambda x: x["pct"], reverse=True)
-            firebase_patch("bot_status", {
+            firebase_patch("rbxai_bot", {
                 "mode": bot_mode,
                 "equity": round(equity, 2),
                 "version": "v4.0",
@@ -282,7 +283,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v4.0 Full Engine Running!")
+        self.wfile.write(b"RBXAI v4.0 Running!")
 
     def log_message(self, format, *args):
         return
