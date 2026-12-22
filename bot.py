@@ -1,3 +1,4 @@
+
 import os
 import time
 import threading
@@ -150,54 +151,54 @@ def get_live_price(symbol):
 
 def compute_radar_score(price, history):
     if price is None:
-        return {"pct": 0, "status": "Syncing...", "price": 0}
-    if len(history) < 3:
-        return {"pct": 15, "status": "Collecting data", "price": round(price, 4)}
+        return {"pct": 0, "status": "Syncing...", "price": 0, "side": "NONE", "rsi": 50}
+    if len(history) < 10:
+        return {"pct": 15, "status": "Collecting MTF data", "price": round(price, 4), "side": "NONE", "rsi": 50}
+
+    # 1. Trend Filter: EMA (Fast 9 vs Slow 21 approximation on live feed)
+    ema_fast = sum(history[-9:]) / len(history[-9:])
+    ema_slow = sum(history[-21:]) / len(history[-21:])
+    trend_bull = price > ema_fast >= ema_slow
+    trend_bear = price < ema_fast <= ema_slow
+
+    # 2. RSI (14) Momentum Filter (Avoid buying overbought / selling oversold)
+    deltas = [history[i] - history[i - 1] for i in range(1, len(history))]
+    recent = deltas[-14:]
+    gains = [d for d in recent if d > 0]
+    losses = [-d for d in recent if d < 0]
+    avg_gain = (sum(gains) / len(recent)) if recent else 0.0
+    avg_loss = (sum(losses) / len(recent)) if recent else 0.0
+    if avg_loss == 0:
+        rsi = 100.0 if avg_gain > 0 else 50.0
+    else:
+        rs = avg_gain / avg_loss
+        rsi = 100.0 - (100.0 / (1.0 + rs))
+
+    # 3. Price Action Deviation (SMC OB / FVG Proxy)
     avg = sum(history[-15:]) / len(history[-15:])
     dev_pct = abs((price - avg) / avg) * 100
-    score = min(100, int(15 + dev_pct * 45))
+    base_score = min(65, int(15 + dev_pct * 35))
+
+    # Confluence Bonus (Trend + RSI Alignment)
+    confluence_bonus = 0
+    side = "LONG" if price >= avg else "SHORT"
+    if side == "LONG" and trend_bull and 40 <= rsi <= 68:
+        confluence_bonus = 35
+    elif side == "SHORT" and trend_bear and 32 <= rsi <= 60:
+        confluence_bonus = 35
+    elif trend_bull or trend_bear:
+        confluence_bonus = 18
+
+    score = min(100, base_score + confluence_bonus)
     if score >= 100:
-        st = "🔥 100% SIGNAL!"
+        st = f"🔥 100% {side} (SMC+EMA)"
     elif score >= 75:
-        st = "Setup Forming"
-    elif score >= 40:
-        st = "1h Trend OK"
+        st = f"Setup Forming (RSI {int(rsi)})"
+    elif score >= 45:
+        st = "Trend + RSI OK"
     else:
         st = "Scanning..."
-    return {"pct": score, "status": st, "price": round(price, 4)}
-
-def push_stats_to_firebase(radar_data, prices_map, last_log, active_text, trades_list=None):
-    payload = {
-        "balance": f"${virtual_balance:.2f}",
-        "pnl": f"${virtual_pnl:.2f}",
-        "active_trade": active_text,
-        "active_trades": trades_list if trades_list is not None else [],
-        "last_log": last_log,
-        "radar": radar_data,
-        "prices": prices_map,
-        "updated_at": datetime.utcnow().strftime("%H:%M:%S UTC")
-    }
-    try:
-        requests.patch(f"{FIREBASE_URL}/stats.json", json=payload, timeout=5)
-    except Exception:
-        pass
-
-def bot_loop():
-    global virtual_balance, virtual_pnl, active_trades
-    print("RBXAI Bot 3.0 PRO Dual-Trade Real-Time Engine Started...")
-    send_telegram_alert(
-        "🚀 <b>RBXAI Bot 3.0 PRO (DUAL-TRADE) is LIVE!</b>\n"
-        "గరిష్టంగా <b>2 ట్రేడ్‌లు</b> (50% Fund | 15x Lev | 2% Max Risk) ఆటోమేటిక్‌గా ఎగ్జిక్యూట్ అవుతాయి!"
-    )
-    while True:
-        try:
-            settings = get_settings()
-            status = settings.get("status", "ACTIVE")
-            auto_pilot = bool(settings.get("auto_pilot", True))
-            leverage = int(settings.get("leverage", 15))
-            panic_close = bool(settings.get("panic_close", False))
-
-            slot_size_pct = 0.50
+    return {"pct": score, "status": st, "price": round(price, 4), "side": side, "rsi": round(rsi, 1)}
             max_risk_pct = 0.02
 
             radar_data = {}
@@ -229,10 +230,12 @@ def bot_loop():
                         and auto_pilot
                         and not already_open
                         and len(active_trades) < MAX_CONCURRENT_TRADES
-                        and len(price_history[sym]) >= 5
+                        and len(price_history[sym]) >= 10
                     ):
-                        avg_price = sum(price_history[sym][-15:]) / len(price_history[sym][-15:])
-                        auto_side = "LONG" if price >= avg_price else "SHORT"
+                        auto_side = score_info.get("side", "LONG")
+                        if auto_side == "NONE":
+                            avg_price = sum(price_history[sym][-15:]) / len(price_history[sym][-15:])
+                            auto_side = "LONG" if price >= avg_price else "SHORT"
                         margin = round(virtual_balance * slot_size_pct, 2)
                         sl_move_pct = max(0.008, max_risk_pct / leverage)
                         tp_move_pct = sl_move_pct * 2.25
