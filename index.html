@@ -152,19 +152,25 @@
             </div>
             <div class="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-3">
                 <div>
-                    <div class="text-[11px] font-semibold text-slate-400 mb-1.5">Leverage</div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[11px] font-semibold text-slate-400">Leverage (Auto-Pilot)</span>
+                        <span id="activeLevBadge" class="text-[10px] font-bold text-amber-400">15x</span>
+                    </div>
                     <div class="grid grid-cols-3 gap-1">
-                        <button onclick="patchSettings({leverage: 5}, 'Leverage set to 5x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">5x</button>
-                        <button onclick="patchSettings({leverage: 10}, 'Leverage set to 10x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">10x</button>
-                        <button onclick="patchSettings({leverage: 20}, 'Leverage set to 20x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">20x</button>
+                        <button id="lev-btn-15" onclick="patchSettings({leverage: 15}, 'Leverage set to 15x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">15x</button>
+                        <button id="lev-btn-20" onclick="patchSettings({leverage: 20}, 'Leverage set to 20x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">20x</button>
+                        <button id="lev-btn-25" onclick="patchSettings({leverage: 25}, 'Leverage set to 25x')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600 text-white transition">25x</button>
                     </div>
                 </div>
                 <div>
-                    <div class="text-[11px] font-semibold text-slate-400 mb-1.5">Trade Size (%)</div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[11px] font-semibold text-slate-400">Capital % (Auto-Pilot)</span>
+                        <span id="activeSizeBadge" class="text-[10px] font-bold text-indigo-400">75%</span>
+                    </div>
                     <div class="grid grid-cols-3 gap-1">
-                        <button onclick="patchSettings({size_pct: 10}, 'Trade Size set to 10%')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">10%</button>
-                        <button onclick="patchSettings({size_pct: 20}, 'Trade Size set to 20%')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">20%</button>
-                        <button onclick="patchSettings({size_pct: 50}, 'Trade Size set to 50%')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">50%</button>
+                        <button id="size-btn-50" onclick="patchSettings({size_pct: 50}, 'Capital set to 50% (50% Reserve)')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">50%</button>
+                        <button id="size-btn-75" onclick="patchSettings({size_pct: 75}, 'Capital set to 75% (25% Reserve)')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">75%</button>
+                        <button id="size-btn-100" onclick="patchSettings({size_pct: 100}, 'Capital set to 100% (Full Capital)')" class="py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600 text-white transition">100%</button>
                     </div>
                 </div>
             </div>
@@ -402,6 +408,31 @@
                             apBtn.className = "px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700 transition active:scale-95";
                         }
                     }
+
+                    // Active Leverage & Capital % Button Highlight (Synced with Firebase)
+                    const activeLev = parseInt(data.settings.leverage || 15);
+                    [15, 20, 25].forEach(l => {
+                        const b = document.getElementById(`lev-btn-${l}`);
+                        if (b) {
+                            b.className = (l === activeLev)
+                                ? "py-1.5 rounded-lg text-[11px] font-bold bg-blue-600 text-white border border-blue-400 shadow-lg shadow-blue-500/30 transition"
+                                : "py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-blue-600/60 text-slate-300 transition";
+                        }
+                    });
+                    const levBadgeEl = document.getElementById("activeLevBadge");
+                    if (levBadgeEl) levBadgeEl.textContent = `${activeLev}x`;
+
+                    const activeSize = parseInt(data.settings.size_pct || 75);
+                    [50, 75, 100].forEach(s => {
+                        const b = document.getElementById(`size-btn-${s}`);
+                        if (b) {
+                            b.className = (s === activeSize)
+                                ? "py-1.5 rounded-lg text-[11px] font-bold bg-indigo-600 text-white border border-indigo-400 shadow-lg shadow-indigo-500/30 transition"
+                                : "py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-indigo-600/60 text-slate-300 transition";
+                        }
+                    });
+                    const sizeBadgeEl = document.getElementById("activeSizeBadge");
+                    if (sizeBadgeEl) sizeBadgeEl.textContent = `${activeSize}%`;
                 }
 
                 // ✅ FIX: Clearly separate PAPER (Virtual) vs LIVE (Delta Exchange Real) Balances
@@ -439,6 +470,10 @@
 
                     document.getElementById("activeTradeText").textContent = stats.active_trade || "SCANNING MARKET...";
                     document.getElementById("botLogBox").textContent = stats.last_log || "Waiting for live bot scan data...";
+                    const levBadge = document.getElementById("activeLevBadge");
+                    if (levBadge && stats.active_leverage) {
+                        levBadge.textContent = stats.active_leverage;
+                    }
 
                     // 2.5 PRO: Live Signal Confidence Radar Render
                     const radarGrid = document.getElementById("radarGrid");
