@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # ==========================================
-#   RBXAI v4.0 — $1000 FRESH + TELEGRAM + RADAR
+#   RBXAI v4.0 — FINAL CLEAN & FIXED EDITION
 # ==========================================
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT"]
 START_EQUITY = 1000.0        # $1000 నుండి ఫ్రెష్ స్టార్ట్
@@ -296,7 +296,7 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global equity, bot_status, bot_mode, auto_pilot, current_day, daily_start_equity
-    log("RBXAI v4.0 Fresh $1000 + Telegram + Live Radar Started...")
+    log("RBXAI v4.0 Final Clean Edition ($1000 + Live Balance + Telegram) Started...")
     send_telegram("✅ <b>RBXAI v4.0 Bot Started!</b>\nMode: PAPER | Start Balance: <b>$1000.00</b>")
 
     while True:
@@ -351,12 +351,14 @@ def run_bot():
                     sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
                     open_trade(sym, info["action"], info["price"], sl, f"Radar {info['radar_pct']}%")
 
-        total_pnl = round(equity - START_EQUITY + sum(t["live_pnl"] for t in open_trades.values()), 2)
+        open_pnl = sum(t["live_pnl"] for t in open_trades.values())
+        live_equity = round(equity + open_pnl, 2)
+        total_pnl = round(live_equity - START_EQUITY, 2)
         pnl_str = f"-${abs(total_pnl):.2f}" if total_pnl < 0 else f"+${total_pnl:.2f}"
         active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else "SCANNING MARKET..."
 
         firebase_patch("rbxai_bot/stats", {
-            "balance": f"${equity:.2f}",
+            "balance": f"${live_equity:.2f}",
             "pnl": pnl_str,
             "active_trade": active_text,
             "active_trades": list(open_trades.values()),
@@ -364,7 +366,7 @@ def run_bot():
             "last_log": f"[{bot_mode}] {bot_status} | Top: {top_coin} {top_pct}% | Open: {len(open_trades)}/2 | {datetime.now().strftime('%H:%M:%S')}",
         })
 
-        log(f"[{bot_mode}] Top: {top_coin} {top_pct}% | Open: {len(open_trades)}/2 | Bal: ${equity:.2f} | PnL: {pnl_str}")
+        log(f"[{bot_mode}] Top: {top_coin} {top_pct}% | Open: {len(open_trades)}/2 | Live Bal: ${live_equity:.2f} | PnL: {pnl_str}")
         time.sleep(CHECK_INTERVAL_SEC)
 
 
@@ -372,7 +374,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v4.0 Running ($1000 Fresh + Telegram)!")
+        self.wfile.write(b"RBXAI v4.0 Running (Clean Edition)!")
 
     def log_message(self, format, *args):
         return
