@@ -207,10 +207,10 @@
       </div>
     </section>
 
-    <!-- LIVE SMC RADAR WITH PRICE, 24H % & FILTER TABS -->
+    <!-- LIVE SMC RADAR WITH NEWS SENTIMENT, PRICE, 24H % & FILTER TABS -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-purple-400">🎯 Live SMC Confidence Radar</h2>
+        <h2 class="text-xs font-bold tracking-wider uppercase text-purple-400">🎯 Live SMC Radar & News Filter</h2>
         <span id="minEntryLabel" class="text-[10px] text-gray-400">Min Entry: 75%</span>
       </div>
       <div class="grid grid-cols-3 gap-1.5 bg-[#0f131a] p-1 rounded-xl border border-[#1e2631]">
@@ -218,7 +218,7 @@
         <button onclick="setRadarFilter('CRYPTO')" id="tabCRYPTO" class="py-1.5 rounded-lg text-[10px] font-bold text-gray-400">CRYPTO</button>
         <button onclick="setRadarFilter('COMMODITY')" id="tabCOMMODITY" class="py-1.5 rounded-lg text-[10px] font-bold text-gray-400">COMMODITIES</button>
       </div>
-      <div id="radarContainer" class="space-y-2 max-h-72 overflow-y-auto pr-1">
+      <div id="radarContainer" class="space-y-2 max-h-80 overflow-y-auto pr-1">
         <div class="text-xs text-gray-500 text-center py-4">Loading SMC radar data...</div>
       </div>
     </section>
@@ -537,6 +537,15 @@
         const barColor = pct >= minRad ? "bg-emerald-500" : (pct >= 50 ? "bg-amber-400" : "bg-sky-500");
         const dirColor = item.dir === "LONG" ? "text-emerald-400" : (item.dir === "SHORT" ? "text-rose-400" : "text-gray-400");
         const displayName = item.sym.replace("USDT", "");
+
+        const newsBias = item.news || "NEUTRAL";
+        const newsColor = newsBias === "BULLISH"
+          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+          : (newsBias === "BEARISH"
+            ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
+            : "bg-gray-500/20 text-gray-300 border-gray-500/30");
+        const headline = item.headline || "";
+
         return `
           <div class="subcard px-3 py-2 space-y-1">
             <div class="flex items-center justify-between text-xs gap-2">
@@ -553,6 +562,10 @@
             </div>
             <div class="w-full h-1.5 bg-[#1b222c] rounded-full overflow-hidden">
               <div class="h-full ${barColor} rounded-full transition-all duration-300" style="width:${pct}%"></div>
+            </div>
+            <div class="flex items-center gap-1.5 pt-0.5">
+              <span class="text-[9px] font-bold px-1.5 py-0.5 rounded border ${newsColor} shrink-0">NEWS: ${newsBias}</span>
+              <span class="text-[9px] text-gray-400 truncate">${headline}</span>
             </div>
           </div>`;
       }).join("");
