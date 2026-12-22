@@ -5,23 +5,29 @@ import hashlib
 import json
 import threading
 import requests
+import yfinance as yf
 from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v6.0 PRO — INSTITUTIONAL SMC + ICT + COINDCX FUTURES + GOLD
+#   RBXAI v6.0 PRO — CRYPTO + COMMODITIES (GOLD, SILVER, CRUDE OIL)
 # =====================================================================
-SYMBOLS = [
+CRYPTO_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
-    "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT",
-    "PAXGUSDT"  # Gold (Commodity Tracker)
+    "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT"
 ]
-START_EQUITY = 1000.0          # $1000 నుండి ఫ్రెష్ స్టార్ట్
+COMMODITY_SYMBOLS = {
+    "GOLD": "GC=F",
+    "SILVER": "SI=F",
+    "CRUDEOIL": "CL=F"
+}
+
+START_EQUITY = 1000.0
 LEVERAGE = 15
-SIZE_PCT = 50                  # Dual 50/50 Slots
-MIN_RADAR_ENTRY = 75           # కనీసం 75% SMC స్కోర్ ఉంటేనే ఎంట్రీ
-DAILY_MAX_LOSS_PCT = 0.03      # రోజుకు 3% లాస్ వస్తే ఆటో-పాజ్
-COOLDOWN_SECONDS = 1800        # SL హిట్ అయితే 30 నిమిషాలు కూల్‌డౌన్
+SIZE_PCT = 50
+MIN_RADAR_ENTRY = 75
+DAILY_MAX_LOSS_PCT = 0.03
+COOLDOWN_SECONDS = 1800
 MAX_OPEN_TRADES = 2
 CHECK_INTERVAL_SEC = 10
 
@@ -29,10 +35,9 @@ FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com"
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
-# CoinDCX API Keys (Render Environment నుండి తీసుకుంటుంది)
 COINDCX_API_KEY = os.environ.get("COINDCX_API_KEY", "")
 COINDCX_API_SECRET = os.environ.get("COINDCX_API_SECRET", "")
-COINDCX_MARGIN_CURRENCY = "INR"  # USDT మార్జిన్ అయితే "USDT" పెట్టు
+COINDCX_MARGIN_CURRENCY = "INR"
 
 equity = START_EQUITY
 daily_start_equity = START_EQUITY
@@ -64,9 +69,10 @@ def send_telegram(msg):
 
 
 def place_coindcx_order(symbol, side, quantity, leverage=LEVERAGE):
-    """CoinDCX Futures (Market Order) ప్లేస్ చేస్తుంది — LIVE మోడ్‌లో మాత్రమే."""
     if not COINDCX_API_KEY or not COINDCX_API_SECRET:
-        log("CoinDCX API Keys లేవు! Render Environment లో యాడ్ చెయ్.")
+        log("CoinDCX API Keys missing in Render Environment.")
+        return None
+    if symbol in COMMODITY_SYMBOLS:
         return None
 
     url = "https://api.coindcx.com/exchange/v1/derivatives/futures/orders/create"
@@ -142,6 +148,24 @@ def get_klines(symbol, interval="5m", limit=220):
     return []
 
 
+def get_commodity_klines(ticker, interval="5m", period="5d"):
+    try:
+        df = yf.download(ticker, interval=interval, period=period, progress=False)
+        if df is None or df.empty:
+            return []
+        klines = []
+        for idx, row in df.tail(220).iterrows():
+            o = float(row["Open"].iloc[0] if hasattr(row["Open"], "iloc") else row["Open"])
+            h = float(row["High"].iloc[0] if hasattr(row["High"], "iloc") else row["High"])
+            l = float(row["Low"].iloc[0] if hasattr(row["Low"], "iloc") else row["Low"])
+            c = float(row["Close"].iloc[0] if hasattr(row["Close"], "iloc") else row["Close"])
+            klines.append([0, o, h, l, c])
+        return klines
+    except Exception as e:
+        log(f"Yahoo Finance error ({ticker}): {e}")
+        return []
+
+
 def calc_ema(values, period):
     k = 2 / (period + 1)
     ema = values[0]
@@ -202,16 +226,23 @@ def detect_order_block(o, h, l, c, i):
     return near_bull_ob, near_bear_ob
 
 
-def analyze_smc_pro(symbol, btc_bias, in_kz):
-    k15 = get_klines(symbol, "15m", 220)
-    k5 = get_klines(symbol, "5m", 220)
-    if len(k15) < 205 or len(k5) < 50:
+def analyze_smc_pro(symbol, btc_bias, in_kz, is_commodity=False):
+    if is_commodity:
+        ticker = COMMODITY_SYMBOLS[symbol]
+        k15 = get_commodity_klines(ticker, "15m", "10d")
+        k5 = get_commodity_klines(ticker, "5m", "5d")
+    else:
+        k15 = get_klines(symbol, "15m", 220)
+        k5 = get_klines(symbol, "5m", 220)
+
+    if len(k15) < 50 or len(k5) < 50:
         return None
 
     h15 = [float(x[2]) for x in k15]
     l15 = [float(x[3]) for x in k15]
     c15 = [float(x[4]) for x in k15]
-    ema200_15 = calc_ema(c15, 200)
+    ema_len = min(200, len(c15) - 1)
+    ema200_15 = calc_ema(c15, ema_len)
 
     htf_high = max(h15[-22:-2])
     htf_low = min(l15[-22:-2])
@@ -304,10 +335,9 @@ def analyze_smc_pro(symbol, btc_bias, in_kz):
             tags.append("KZ")
         status = "SMC " + "+".join(tags[:3]) if tags else "15m Bear Bias"
 
-    # BTC Guard applies to crypto altcoins, not Gold (PAXGUSDT)
-    btc_blocked = (
-        (symbol not in ("BTCUSDT", "PAXGUSDT") and direction == "LONG" and btc_bias == "BEAR_DUMP") or
-        (symbol not in ("BTCUSDT", "PAXGUSDT") and direction == "SHORT" and btc_bias == "BULL_PUMP")
+    btc_blocked = (not is_commodity) and (
+        (symbol != "BTCUSDT" and direction == "LONG" and btc_bias == "BEAR_DUMP") or
+        (symbol != "BTCUSDT" and direction == "SHORT" and btc_bias == "BULL_PUMP")
     )
     if btc_blocked:
         radar_pct = min(radar_pct, 45)
@@ -349,7 +379,7 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
     margin = round(equity * (SIZE_PCT / 100.0), 2)
     qty = round((margin * LEVERAGE) / entry_price, 4)
 
-    if bot_mode == "LIVE":
+    if bot_mode == "LIVE" and sym not in COMMODITY_SYMBOLS:
         place_coindcx_order(sym, side, qty, LEVERAGE)
 
     open_trades[sym] = {
@@ -366,7 +396,7 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
         "margin": margin,
         "qty": qty,
     }
-    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | Qty: {qty} | TP: ${tp_price} \vert{} SL:${sl_price} ({reason})")
+    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | TP: ${tp_price} | SL: ${sl_price} ({reason})")
     send_telegram(
         f"🧠 <b>SMC PRO [{bot_mode}] {side} SIGNAL</b>\n"
         f"Pair: <b>{sym}</b> ({LEVERAGE}x)\n"
@@ -383,7 +413,7 @@ def close_trade(sym, exit_price, reason):
     if not t:
         return
 
-    if bot_mode == "LIVE":
+    if bot_mode == "LIVE" and sym not in COMMODITY_SYMBOLS:
         opp_side = "SHORT" if t["side"] == "LONG" else "LONG"
         place_coindcx_order(sym, opp_side, t.get("qty", 0), LEVERAGE)
 
@@ -401,7 +431,7 @@ def close_trade(sym, exit_price, reason):
     })
     if reason == "SL HIT":
         cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
-    log(f"CLOSE [{bot_mode}] {t['side']} {sym} @ ${exit_price} | {reason} | PnL: {pnl_sign}${abs(pnl):.2f} \vert{} Equity:${equity:.2f}")
+    log(f"CLOSE [{bot_mode}] {t['side']} {sym} @ ${exit_price} | {reason} | PnL: {pnl_sign}${abs(pnl):.2f} | Equity: ${equity:.2f}")
     send_telegram(
         f"🔔 <b>TRADE CLOSED ({reason})</b>\n"
         f"Pair: <b>{sym}</b> ({t['side']})\n"
@@ -442,11 +472,11 @@ def manage_open_trade(sym, info):
 
 def run_bot():
     global equity, bot_status, bot_mode, auto_pilot, current_day, daily_start_equity
-    log("RBXAI v6.0 PRO + CoinDCX API + Gold (PAXGUSDT) Started...")
+    log("RBXAI v6.0 PRO + GOLD, SILVER, CRUDE OIL Started...")
     send_telegram(
-        "🧠 <b>RBXAI v6.0 PRO + Gold (PAXGUSDT) Started!</b>\n"
-        "Mode: <b>PAPER</b> (Safe Default)\n"
-        "Start Balance: <b>$1000.00</b>"
+        "🧠 <b>RBXAI v6.0 PRO Started!</b>\n"
+        "Assets: <b>Crypto + GOLD, SILVER, CRUDE OIL</b>\n"
+        "Mode: <b>PAPER</b>"
     )
 
     while True:
@@ -473,7 +503,8 @@ def run_bot():
             msym = manual.get("symbol", "BTCUSDT")
             mside = manual.get("side", "LONG")
             if msym not in open_trades and len(open_trades) < MAX_OPEN_TRADES:
-                minfo = analyze_smc_pro(msym, btc_bias, in_kz)
+                is_comm = msym in COMMODITY_SYMBOLS
+                minfo = analyze_smc_pro(msym, btc_bias, in_kz, is_commodity=is_comm)
                 if minfo:
                     msl = minfo["sl_long"] if mside == "LONG" else minfo["sl_short"]
                     open_trade(msym, mside, minfo["price"], msl, "Manual Quick Order")
@@ -483,8 +514,10 @@ def run_bot():
         radar_dict = {}
         top_coin, top_pct = "BTC", 0
 
-        for sym in SYMBOLS:
-            info = analyze_smc_pro(sym, btc_bias, in_kz)
+        all_targets = [(s, False) for s in CRYPTO_SYMBOLS] + [(s, True) for s in COMMODITY_SYMBOLS.keys()]
+
+        for sym, is_comm in all_targets:
+            info = analyze_smc_pro(sym, btc_bias, in_kz, is_commodity=is_comm)
             if not info:
                 continue
 
@@ -534,7 +567,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v6.0 PRO + CoinDCX + Gold Running!")
+        self.wfile.write(b"RBXAI v6.0 PRO + Commodities Running!")
 
     def log_message(self, format, *args):
         return
