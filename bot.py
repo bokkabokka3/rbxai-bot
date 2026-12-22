@@ -6,16 +6,16 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # ==========================================
-#   RBXAI v4.0 — HYBRID AI + LIVE RADAR
+#   RBXAI v4.0 — FULL RADAR + PAPER TRADER
 # ==========================================
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "SUIUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT"]
 START_EQUITY = 1000.0
-MIN_CONFLUENCE_SCORE = 7     # 10 కి కనీసం 7 పాయింట్లు (70%) వస్తేనే ఎంట్రీ
+MIN_RADAR_ENTRY = 75         # 75% పైన ఉంటేనే ఎంట్రీ
 DAILY_MAX_LOSS_PCT = 0.03    # రోజుకు 3% లాస్ వస్తే ఆటో-పాజ్
 COOLDOWN_SECONDS = 1800      # SL హిట్ అయితే 30 నిమిషాలు వెయిట్
 MAX_OPEN_TRADES = 2
 ROUND_TRIP_FEE = 0.0004
-CHECK_INTERVAL_SEC = 30      # ప్రతి 30 సెకన్లకు లైవ్ రాడార్ అప్‌డేట్
+CHECK_INTERVAL_SEC = 30      # ప్రతి 30 సెకన్లకు రాడార్ + పొజిషన్స్ అప్‌డేట్
 
 FIREBASE_URL = "https://rajcryptoaialgo-default-rtdb.firebaseio.com"
 
@@ -24,7 +24,7 @@ daily_start_equity = START_EQUITY
 current_day = datetime.now(timezone.utc).date()
 open_trades = {}
 cooldown_until = {}
-bot_mode = "PAPER"           # Default గా సేఫ్టీ కోసం PAPER MODE
+bot_mode = "PAPER"
 
 
 def log(msg):
@@ -105,11 +105,10 @@ def analyze_symbol(symbol):
     ema21_5 = calc_ema(c5, 21)
     rsi5 = calc_rsi(c5, 14)
 
-    i = len(c5) - 1
+    i, prev = len(c5) - 1, len(c5) - 2
     price = c5[i]
     rsi = rsi5[i]
 
-    # --- డైనమిక్ రాడార్ పర్సంటేజ్ (0–99%) ---
     trend_up = c15[-1] > ema200_15[-1] and ema9_15[-1] > ema21_15[-1]
     trend_down = c15[-1] < ema200_15[-1] and ema9_15[-1] < ema21_15[-1]
     ema_gap = abs(ema9_5[i] - ema21_5[i]) / price
@@ -152,10 +151,7 @@ def analyze_symbol(symbol):
             radar_pct += 5
 
     radar_pct = max(10, min(99, radar_pct))
-
-    action = "HOLD"
-    if radar_pct >= 75 and direction in ("BUY", "SELL"):
-        action = direction
+    action = direction if (radar_pct >= MIN_RADAR_ENTRY and direction in ("BUY", "SELL")) else "HOLD"
 
     return {
         "symbol": symbol.replace("USDT", ""),
@@ -168,23 +164,74 @@ def analyze_symbol(symbol):
         "status": status,
         "ema9": ema9_5[i],
         "ema21": ema21_5[i],
-        "sl": round(min(l5[i-5:i]) if action == "BUY" else max(h5[i-5:i]), 4)
+        "prev_ema9": ema9_5[prev],
+        "prev_ema21": ema21_5[prev],
+        "sl": round(min(l5[i-5:i]) if direction == "BUY" else max(h5[i-5:i]), 4)
     }
 
 
+def manage_open_trade(sym, info):
+    global equity
+    trade = open_trades[sym]
+    price, side, entry, sl, rsi = info["price"], trade["side"], trade["entry"], trade["sl"], info["rsi"]
+    exit_reason = None
+
+    if side == "BUY":
+        if price <= sl:
+            exit_reason = "SL HIT"
+        elif info["ema9"] < info["ema21"] and info["prev_ema9"] >= info["prev_ema21"]:
+            exit_reason = "9/21 EMA CROSS EXIT"
+        elif price > entry and rsi >= 78:
+            exit_reason = "RSI OVERBOUGHT EXIT"
+        pnl_pct = (price - entry) / entry
+    else:
+        if price >= sl:
+            exit_reason = "SL HIT"
+        elif info["ema9"] > info["ema21"] and info["prev_ema9"] <= info["prev_ema21"]:
+            exit_reason = "9/21 EMA CROSS EXIT"
+        elif price < entry and rsi <= 22:
+            exit_reason = "RSI OVERSOLD EXIT"
+        pnl_pct = (entry - price) / entry
+
+    trade["current_price"] = price
+    trade["pnl_pct"] = round(pnl_pct * 100, 2)
+
+    if exit_reason:
+        net_pct = pnl_pct - ROUND_TRIP_FEE
+        equity *= (1 + net_pct)
+        log(f"EXIT {side} {sym} @ {price} | {exit_reason} | Net: {net_pct*100:+.2f}% | Equity: ${equity:.2f}")
+        if exit_reason == "SL HIT":
+            cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
+        del open_trades[sym]
+        firebase_patch("last_exit", {
+            "symbol": sym,
+            "reason": exit_reason,
+            "net_pct": round(net_pct * 100, 2),
+            "time": datetime.now(timezone.utc).strftime("%H:%M:%S")
+        })
+
+
 def run_bot():
-    global bot_mode
-    log("RBXAI v4.0 Hybrid + Live Radar Synced Started...")
+    global bot_mode, current_day, daily_start_equity
+    log("RBXAI v4.0 Full Radar + Position Engine Started...")
     while True:
+        today = datetime.now(timezone.utc).date()
+        if today != current_day:
+            current_day = today
+            daily_start_equity = equity
+
         ctrl = firebase_get("bot_control")
         if isinstance(ctrl, dict):
             bot_mode = ctrl.get("mode", bot_mode)
 
+        paused = (daily_start_equity - equity) / daily_start_equity >= DAILY_MAX_LOSS_PCT
         radar_list = []
+
         for sym in SYMBOLS:
             info = analyze_symbol(sym)
             if not info:
                 continue
+
             radar_list.append({
                 "coin": info["symbol"],
                 "pct": info["radar_pct"],
@@ -194,18 +241,39 @@ def run_bot():
                 "dir": info["direction"]
             })
 
+            if sym in open_trades:
+                manage_open_trade(sym, info)
+            elif not paused and len(open_trades) < MAX_OPEN_TRADES and time.time() >= cooldown_until.get(sym, 0):
+                if info["action"] in ("BUY", "SELL"):
+                    open_trades[sym] = {
+                        "symbol": info["symbol"],
+                        "side": info["action"],
+                        "entry": info["price"],
+                        "current_price": info["price"],
+                        "sl": info["sl"],
+                        "pnl_pct": 0.0
+                    }
+                    log(f"ENTRY {info['action']} {sym} @ {info['price']} | SL: {info['sl']} | Radar: {info['radar_pct']}%")
+                    firebase_patch("signals", {
+                        "symbol": info["symbol"],
+                        "side": info["action"],
+                        "entry": info["price"],
+                        "sl": info["sl"],
+                        "score": info["radar_pct"]
+                    })
+
         if radar_list:
             radar_list.sort(key=lambda x: x["pct"], reverse=True)
             firebase_patch("bot_status", {
                 "mode": bot_mode,
                 "equity": round(equity, 2),
                 "version": "v4.0",
+                "paused": paused,
                 "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S"),
-                "radar": radar_list
+                "radar": radar_list,
+                "open_trades": list(open_trades.values())
             })
-            log(f"[{bot_mode}] Top Radar: {radar_list[0]['coin']} {radar_list[0]['pct']}% | Updated {len(radar_list)} coins")
-        else:
-            log(f"[{bot_mode}] Radar fetch empty, retrying in {CHECK_INTERVAL_SEC}s...")
+            log(f"[{bot_mode}] Top: {radar_list[0]['coin']} {radar_list[0]['pct']}% | Open: {len(open_trades)} | Equity: ${equity:.2f}")
 
         time.sleep(CHECK_INTERVAL_SEC)
 
@@ -214,7 +282,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v4.0 Live Radar Running!")
+        self.wfile.write(b"RBXAI v4.0 Full Engine Running!")
 
     def log_message(self, format, *args):
         return
