@@ -556,6 +556,14 @@ def trading_bot_loop():
                                         send_whatsapp_alert(f"🎯 A+ SETUP FOUND!\n{setup['side']} {sym}\nEntry: ${price:.2f}\nSL: ${setup['sl']:.2f}\nTP: ${setup['tp']:.2f}\nReason: {reason_txt}\nOpen Chrome Terminal to APPROVE/REJECT!")
                                         del pending_setups[sym]
                                         scan_logs.append(f"🎯 A+ SETUP FOUND! Sent Pop-up & WhatsApp for {sym} {setup['side']}")
+                                elif setup["ttl"] <= 0:
+                                    del pending_setups[sym]
+                                    scan_logs.append(f"⌛ Pending FVG expired for {sym}")
+                            elif len(price_history[sym]) >= 20:
+                                signal, b_score, s_score, reasons, sl_lvl, tp_lvl, fvg_zone = analyze_smc_ict(price_history[sym], symbol=sym)
+                                if signal in ("LONG", "SHORT"):
+                                    if fvg_zone:
+                                        pending_setups[sym] = {
                                             "side": signal,
                                             "sl": sl_lvl,
                                             "tp": tp_lvl,
