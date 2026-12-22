@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>RBXAI Crypto 6.0 PRO — Institutional SMC Terminal</title>
+  <title>RBXAI Crypto 6.2 PRO — Institutional SMC Terminal</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
@@ -36,7 +36,7 @@
       <div>
         <h1 class="text-base font-bold text-white leading-tight">
           RBXAI Crypto
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 ml-1">6.0 PRO</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 ml-1">6.2 PRO</span>
         </h1>
         <div class="flex items-center gap-1.5 text-[11px] text-emerald-400">
           <span id="connDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -57,12 +57,12 @@
     <!-- LIVE OPEN POSITIONS -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-amber-400">⚡ Live Open Positions (Dual 50/50)</h2>
+        <h2 class="text-xs font-bold tracking-wider uppercase text-amber-400">⚡ Live Open Positions (Trailing SL)</h2>
         <span id="openCountBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#1b222c] text-gray-300 border border-[#2a3441]">0 / 2 ACTIVE</span>
       </div>
       <div id="positionsContainer" class="space-y-2.5">
         <div class="subcard p-4 text-center text-xs text-gray-400">
-          No active trades. Bot is scanning SMC setups...
+          No active trades. Bot is scanning v6.2 setups...
         </div>
       </div>
     </section>
@@ -88,7 +88,7 @@
         </div>
       </div>
       <div class="subcard px-3 py-2 flex items-start justify-between gap-2 text-xs">
-        <span class="text-gray-400 shrink-0">Last Engine Log:</span>
+        <span class="text-gray-400 shrink-0">Last Log:</span>
         <span id="lastLogText" class="text-gray-200 font-mono text-[10px] text-right leading-relaxed break-words">Waiting for bot...</span>
       </div>
     </section>
@@ -96,7 +96,7 @@
     <!-- VIRTUAL ACCOUNT ($1000 BASE + RELOAD $1000) -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Virtual Account (Demo)</h2>
+        <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Virtual Account (Net PnL)</h2>
         <div class="flex items-center gap-2">
           <button onclick="reloadAccount1000()" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 hover:bg-sky-600/30 transition">
             🔄 Reload $1000
@@ -110,24 +110,42 @@
           <div id="balanceText" class="text-xl font-extrabold text-white mt-1">$1000.00</div>
         </div>
         <div class="subcard p-3">
-          <div class="text-[11px] text-gray-400">Virtual PnL</div>
+          <div class="text-[11px] text-gray-400">Net PnL (incl. fees)</div>
           <div id="pnlText" class="text-xl font-extrabold text-emerald-400 mt-1">+$0.00</div>
         </div>
       </div>
       <div class="subcard px-3 py-2 flex items-center justify-between text-xs">
         <span class="text-gray-400">Active Status:</span>
-        <span id="activeTradeText" class="font-bold text-amber-400">SCANNING SMC PRO...</span>
+        <span id="activeTradeText" class="font-bold text-amber-400">SCANNING v6.2 PRO...</span>
       </div>
     </section>
 
-    <!-- BOT ENGINE CONTROLS -->
+    <!-- BOT ENGINE CONTROLS + DYNAMIC RISK -->
     <section class="card p-4 space-y-3">
-      <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Bot Engine Control</h2>
+      <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Bot Engine Control & Risk</h2>
       <div class="grid grid-cols-2 gap-2.5">
         <button id="btnToggleStatus" onclick="toggleBotStatus()" class="py-2.5 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-black transition">PAUSE BOT</button>
         <button id="btnToggleMode" onclick="toggleBotMode()" class="py-2.5 rounded-xl font-bold text-xs bg-blue-600/20 text-blue-300 border border-blue-500/40 transition">SWITCH TO LIVE</button>
         <button id="btnToggleAuto" onclick="toggleAutoPilot()" class="py-2.5 rounded-xl font-bold text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition">AUTO: ON</button>
         <button onclick="panicCloseAll()" class="py-2.5 rounded-xl font-bold text-xs bg-rose-600/20 text-rose-400 border border-rose-500/40 transition">PANIC CLOSE ALL</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <div class="subcard p-2">
+          <div class="text-[10px] text-gray-400 mb-1 text-center">Leverage</div>
+          <div class="grid grid-cols-3 gap-1">
+            <button onclick="setRisk('leverage', 5)" id="lev5" class="py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300">5x</button>
+            <button onclick="setRisk('leverage', 10)" id="lev10" class="py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300">10x</button>
+            <button onclick="setRisk('leverage', 15)" id="lev15" class="py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white">15x</button>
+          </div>
+        </div>
+        <div class="subcard p-2">
+          <div class="text-[10px] text-gray-400 mb-1 text-center">Min Entry %</div>
+          <div class="grid grid-cols-3 gap-1">
+            <button onclick="setRisk('min_radar', 70)" id="rad70" class="py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300">70%</button>
+            <button onclick="setRisk('min_radar', 75)" id="rad75" class="py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white">75%</button>
+            <button onclick="setRisk('min_radar', 80)" id="rad80" class="py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300">80%</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -159,11 +177,16 @@
       </div>
     </section>
 
-    <!-- LIVE SMC RADAR -->
+    <!-- LIVE SMC RADAR WITH FILTER TABS -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between">
         <h2 class="text-xs font-bold tracking-wider uppercase text-purple-400">🎯 Live SMC Confidence Radar</h2>
-        <span class="text-[10px] text-gray-400">Min Entry: 75%</span>
+        <span id="minEntryLabel" class="text-[10px] text-gray-400">Min Entry: 75%</span>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 bg-[#0f131a] p-1 rounded-xl border border-[#1e2631]">
+        <button onclick="setRadarFilter('ALL')" id="tabALL" class="py-1.5 rounded-lg text-[10px] font-bold bg-purple-600 text-white">ALL</button>
+        <button onclick="setRadarFilter('CRYPTO')" id="tabCRYPTO" class="py-1.5 rounded-lg text-[10px] font-bold text-gray-400">CRYPTO</button>
+        <button onclick="setRadarFilter('COMMODITY')" id="tabCOMMODITY" class="py-1.5 rounded-lg text-[10px] font-bold text-gray-400">COMMODITIES</button>
       </div>
       <div id="radarContainer" class="space-y-2 max-h-72 overflow-y-auto pr-1">
         <div class="text-xs text-gray-500 text-center py-4">Loading SMC radar data...</div>
@@ -197,7 +220,7 @@
               <th>Pair</th>
               <th>Side</th>
               <th>Exit</th>
-              <th class="text-right">PnL</th>
+              <th class="text-right">Net PnL</th>
             </tr>
           </thead>
           <tbody id="historyBody" class="divide-y divide-[#1b222c]">
@@ -213,9 +236,11 @@
     const FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com";
     const START_EQUITY = 1000.0;
 
-    let currentSettings = { status: "ACTIVE", mode: "PAPER", auto_pilot: true };
+    let currentSettings = { status: "ACTIVE", mode: "PAPER", auto_pilot: true, leverage: 15, min_radar: 75 };
     let equityChart = null;
     let latestHistoryItems = [];
+    let latestRadarData = {};
+    let radarFilter = "ALL";
 
     function showToast(msg, isError = false) {
       const el = document.getElementById("statusToast");
@@ -226,13 +251,46 @@
       setTimeout(() => el.classList.add("hidden"), 3000);
     }
 
+    function setRadarFilter(type) {
+      radarFilter = type;
+      ["ALL", "CRYPTO", "COMMODITY"].forEach(t => {
+        const btn = document.getElementById(`tab${t}`);
+        btn.className = (t === type)
+          ? "py-1.5 rounded-lg text-[10px] font-bold bg-purple-600 text-white"
+          : "py-1.5 rounded-lg text-[10px] font-bold text-gray-400";
+      });
+      renderRadar(latestRadarData);
+    }
+
+    async function setRisk(key, val) {
+      const payload = {};
+      payload[key] = val;
+      await fbPatch("rbxai_bot/settings", payload);
+      showToast(`${key === "leverage" ? "Leverage" : "Min Entry"} updated to ${val}${key === "leverage" ? "x" : "%"}`);
+      syncAll();
+    }
+
+    function updateRiskUI() {
+      const lev = Number(currentSettings.leverage || 15);
+      const rad = Number(currentSettings.min_radar || 75);
+      [5, 10, 15].forEach(v => {
+        const el = document.getElementById(`lev${v}`);
+        if (el) el.className = (v === lev) ? "py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white" : "py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300";
+      });
+      [70, 75, 80].forEach(v => {
+        const el = document.getElementById(`rad${v}`);
+        if (el) el.className = (v === rad) ? "py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white" : "py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300";
+      });
+      document.getElementById("minEntryLabel").textContent = `Min Entry: ${rad}%`;
+    }
+
     function downloadStatsCSV() {
       if (!latestHistoryItems || latestHistoryItems.length === 0) {
         showToast("Download చేయడానికి ట్రేడ్ హిస్టరీ ఇంకా లేదు.", true);
         return;
       }
 
-      const headers = ["Time", "Pair", "Side", "Entry", "Exit", "PnL ($)", "Reason", "Running Balance ($)"];
+      const headers = ["Time", "Pair", "Side", "Entry", "Exit", "Net PnL ($)", "Fee ($)", "Reason", "Running Balance ($)"];
       let running = START_EQUITY;
       const rows = latestHistoryItems.map(t => {
         const pnl = Number(t.pnl || 0);
@@ -244,6 +302,7 @@
           t.entry || "",
           t.exit || "",
           pnl.toFixed(2),
+          Number(t.fee || 0).toFixed(2),
           t.reason || "",
           running.toFixed(2)
         ].join(",");
@@ -254,7 +313,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `RBXAI_Trade_Stats_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `RBXAI_v62_Trade_Stats_${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -343,7 +402,7 @@
       const badge = document.getElementById("openCountBadge");
       if (!Array.isArray(trades) || trades.length === 0) {
         badge.textContent = "0 / 2 ACTIVE";
-        container.innerHTML = `<div class="subcard p-4 text-center text-xs text-gray-400">No active trades. Bot is scanning SMC setups...</div>`;
+        container.innerHTML = `<div class="subcard p-4 text-center text-xs text-gray-400">No active trades. Bot is scanning v6.2 setups...</div>`;
         return;
       }
 
@@ -354,6 +413,7 @@
         const pnlStr = `${isNeg ? "-" : "+"}$${Math.abs(pnl).toFixed(2)}`;
         const pnlColor = isNeg ? "text-rose-400" : "text-emerald-400";
         const sideColor = t.side === "LONG" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400";
+        const trailTag = t.trail_done ? "🔒 +50%" : (t.breakeven_done ? "🛡️ BE" : "");
         const tvUrl = getTradingViewUrl(t.symbol);
         return `
           <a href="${tvUrl}" target="_blank" class="block subcard p-3.5 hover:border-sky-500/50 transition">
@@ -362,6 +422,7 @@
                 <span class="text-[10px] font-bold text-gray-400">SLOT ${t.slot || 1}</span>
                 <span class="text-sm font-extrabold text-white">${t.symbol}</span>
                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${sideColor}">${t.side} ${t.leverage || 15}x</span>
+                ${trailTag ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">${trailTag}</span>` : ""}
               </div>
               <span class="text-sm font-extrabold ${pnlColor}">${pnlStr}</span>
             </div>
@@ -378,23 +439,32 @@
     function renderRadar(radarObj) {
       const container = document.getElementById("radarContainer");
       if (!radarObj || typeof radarObj !== "object") return;
-      const list = Object.entries(radarObj).map(([sym, val]) => ({ sym, ...val }));
+      latestRadarData = radarObj;
+      let list = Object.entries(radarObj).map(([sym, val]) => ({ sym, ...val }));
+
+      if (radarFilter === "CRYPTO") {
+        list = list.filter(x => x.type === "CRYPTO" || x.sym.endsWith("USDT"));
+      } else if (radarFilter === "COMMODITY") {
+        list = list.filter(x => x.type === "COMMODITY" || ["GOLD", "SILVER", "CRUDEOIL"].includes(x.sym));
+      }
+
       list.sort((a, b) => (b.pct || 0) - (a.pct || 0));
+      const minRad = Number(currentSettings.min_radar || 75);
 
       container.innerHTML = list.map(item => {
         const pct = item.pct || 0;
-        const barColor = pct >= 75 ? "bg-emerald-500" : (pct >= 50 ? "bg-amber-400" : "bg-sky-500");
+        const barColor = pct >= minRad ? "bg-emerald-500" : (pct >= 50 ? "bg-amber-400" : "bg-sky-500");
         const dirColor = item.dir === "LONG" ? "text-emerald-400" : (item.dir === "SHORT" ? "text-rose-400" : "text-gray-400");
         const displayName = item.sym.replace("USDT", "");
         return `
           <div class="subcard px-3 py-2 space-y-1">
-            <div class="flex items-center justify-between text-xs">
-              <div class="flex items-center gap-2">
-                <span class="font-bold text-white">${displayName}</span>
-                <span class="text-[10px] font-semibold ${dirColor}">${item.dir || "WAIT"}</span>
-                <span class="text-[10px] text-gray-400">${item.status || ""}</span>
+            <div class="flex items-center justify-between text-xs gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="font-bold text-white shrink-0">${displayName}</span>
+                <span class="text-[10px] font-semibold ${dirColor} shrink-0">${item.dir || "WAIT"}</span>
+                <span class="text-[9px] text-gray-400 truncate">${item.status || ""}</span>
               </div>
-              <span class="font-extrabold text-white">${pct}%</span>
+              <span class="font-extrabold text-white shrink-0">${pct}%</span>
             </div>
             <div class="w-full h-1.5 bg-[#1b222c] rounded-full overflow-hidden">
               <div class="h-full ${barColor} rounded-full transition-all duration-300" style="width:${pct}%"></div>
@@ -472,6 +542,7 @@
           modeBadge.textContent = currentSettings.mode || "PAPER";
           modeBtn.textContent = currentSettings.mode === "LIVE" ? "SWITCH TO PAPER" : "SWITCH TO LIVE";
           autoBtn.textContent = currentSettings.auto_pilot ? "AUTO: ON" : "AUTO: MANUAL";
+          updateRiskUI();
         }
 
         if (stats && typeof stats === "object") {
@@ -481,7 +552,7 @@
           pnlEl.textContent = pnlVal;
           pnlEl.className = `text-xl font-extrabold mt-1 ${String(pnlVal).includes("-") ? "text-rose-400" : "text-emerald-400"}`;
 
-          document.getElementById("activeTradeText").textContent = stats.active_trade || "SCANNING SMC PRO...";
+          document.getElementById("activeTradeText").textContent = stats.active_trade || "SCANNING v6.2 PRO...";
           document.getElementById("lastLogText").textContent = stats.last_log || "Running...";
           renderPositions(stats.active_trades || []);
           renderRadar(stats.radar || {});
@@ -532,7 +603,7 @@
         fbPatch("rbxai_bot/stats", {
           balance: "$1000.00",
           pnl: "+$0.00",
-          active_trade: "SCANNING SMC PRO...",
+          active_trade: "SCANNING v6.2 PRO...",
           active_trades: []
         }),
         fbPatch("rbxai_bot/settings", { reset_balance: true })
