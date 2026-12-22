@@ -1,4 +1,4 @@
-
+`
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -492,6 +492,32 @@
 
                     document.getElementById("activeTradeText").textContent = stats.active_trade || "SCANNING MARKET...";
                     document.getElementById("botLogBox").textContent = stats.last_log || "Waiting for live bot scan data...";
+
+                    // ✅ FIX: Update SILVER (XAGUSD) & CRUDE OIL live prices from Firebase
+                    const silverEl = document.getElementById("price-XAGUSD");
+                    const oilEl = document.getElementById("price-CRUDEOIL");
+                    const silverPrice = (stats.prices && stats.prices.XAGUSD) || (stats.radar && stats.radar.XAGUSD && stats.radar.XAGUSD.price);
+                    const oilPrice = (stats.prices && stats.prices.CRUDEOIL) || (stats.radar && stats.radar.CRUDEOIL && stats.radar.CRUDEOIL.price);
+
+                    if (silverEl) {
+                        if (silverPrice) {
+                            silverEl.textContent = `$${parseFloat(silverPrice).toFixed(2)}`;
+                            silverEl.className = "text-[11px] font-semibold text-emerald-400 mt-1";
+                        } else if (stats.radar && stats.radar.XAGUSD) {
+                            silverEl.textContent = stats.radar.XAGUSD.status || "Live";
+                            silverEl.className = "text-[11px] font-semibold text-amber-400 mt-1";
+                        }
+                    }
+                    if (oilEl) {
+                        if (oilPrice) {
+                            oilEl.textContent = `$${parseFloat(oilPrice).toFixed(2)}`;
+                            oilEl.className = "text-[11px] font-semibold text-emerald-400 mt-1";
+                        } else if (stats.radar && stats.radar.CRUDEOIL) {
+                            oilEl.textContent = stats.radar.CRUDEOIL.status || "Live";
+                            oilEl.className = "text-[11px] font-semibold text-amber-400 mt-1";
+                        }
+                    }
+
                     // 2.5 PRO: Live Signal Confidence Radar Render (00% - 100% with Progress Bar)
                     const radarGrid = document.getElementById("radarGrid");
                     if (radarGrid && stats.radar) {
