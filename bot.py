@@ -161,7 +161,7 @@ def compute_radar_score(price, history):
     trend_bull = price > ema_fast >= ema_slow
     trend_bear = price < ema_fast <= ema_slow
 
-    # 2. RSI (14) Momentum Filter (Avoid buying overbought / selling oversold)
+    # 2. RSI (14) Momentum Filter
     deltas = [history[i] - history[i - 1] for i in range(1, len(history))]
     recent = deltas[-14:]
     gains = [d for d in recent if d > 0]
@@ -199,6 +199,39 @@ def compute_radar_score(price, history):
     else:
         st = "Scanning..."
     return {"pct": score, "status": st, "price": round(price, 4), "side": side, "rsi": round(rsi, 1)}
+
+def push_stats_to_firebase(radar_data, prices_map, log_msg, active_text, trades_list):
+    payload = {
+        "balance": f"${virtual_balance:.2f}",
+        "pnl": f"${virtual_pnl:+.2f}",
+        "active_trade": active_text,
+        "active_trades": trades_list,
+        "last_log": log_msg,
+        "radar": radar_data,
+        "prices": prices_map,
+        "updated_at": datetime.utcnow().strftime("%H:%M:%S")
+    }
+    try:
+        requests.patch(f"{FIREBASE_URL}/stats.json", json=payload, timeout=5)
+    except Exception:
+        pass
+
+def bot_loop():
+    global virtual_balance, virtual_pnl, active_trades
+
+    send_telegram_alert(
+        "🚀 <b>RBXAI Bot 3.0 PRO is LIVE!</b>\n"
+        "SMC + ICT + EMA Trend + RSI(14) + Dual 50/50 Auto-Pilot యాక్టివ్‌లో ఉంది!"
+    )
+
+    while True:
+        try:
+            settings = get_settings()
+            status = settings.get("status", "ACTIVE")
+            auto_pilot = bool(settings.get("auto_pilot", True))
+            leverage = int(settings.get("leverage", 15))
+            panic_close = bool(settings.get("panic_close", False))
+            slot_size_pct = 0.50
             max_risk_pct = 0.02
 
             radar_data = {}
