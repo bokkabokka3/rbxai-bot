@@ -1,3 +1,4 @@
+
 import os
 import time
 import threading
@@ -35,6 +36,39 @@ def get_settings():
     except Exception:
         pass
     return {"status": "ACTIVE", "mode": "PAPER", "auto_pilot": True, "leverage": 15, "size_pct": 75}
+
+def get_manual_order():
+    """టెర్మినల్ నుండి యూజర్ నేరుగా పంపిన Quick Trade ఆర్డర్‌ని చెక్ చేస్తుంది"""
+    try:
+        res = requests.get(f"{FIREBASE_URL}/manual_order.json", timeout=5)
+        if res.status_code == 200 and res.json():
+            data = res.json()
+            if data.get("status") == "PENDING":
+                return data
+    except Exception:
+        pass
+    return None
+
+def clear_manual_order():
+    try:
+        requests.patch(f"{FIREBASE_URL}/manual_order.json", json={"status": "EXECUTED"}, timeout=5)
+    except Exception:
+        pass
+
+def record_closed_trade(symbol, side, entry, exit_price, pnl):
+    """క్లోజ్ అయిన రియల్/పేపర్ ట్రేడ్‌ను Firebase Trade History లో సేవ్ చేస్తుంది"""
+    payload = {
+        "time": datetime.utcnow().strftime("%H:%M:%S"),
+        "symbol": symbol,
+        "side": side,
+        "entry": round(entry, 4),
+        "exit": round(exit_price, 4),
+        "pnl": round(pnl, 2)
+    }
+    try:
+        requests.post(f"{FIREBASE_URL}/history.json", json=payload, timeout=5)
+    except Exception:
+        pass
 
 def get_live_price(symbol):
     """US సర్వర్లలో కూడా బ్లాక్ అవ్వకుండా Yahoo Finance & Coinbase నుండి ప్రైస్ తెస్తుంది"""
@@ -124,11 +158,16 @@ def push_stats_to_firebase(radar_data, prices_map, last_log, active_text):
         pass
 
 def bot_loop():
-    print("RBXAI Bot 2.5 PRO Cloud Engine Started...")
+    global virtual_balance, virtual_pnl, active_trade
+    print("RBXAI Bot 3.0 PRO Real-Time Engine Started...")
     while True:
         try:
             settings = get_settings()
             status = settings.get("status", "ACTIVE")
+            leverage = int(settings.get("leverage", 15))
+            size_pct = float(settings.get("size_pct", 75)) / 100.0
+            panic_close = bool(settings.get("panic_close", False))
+
             radar_data = {}
             prices_map = {}
 
@@ -141,13 +180,60 @@ def bot_loop():
                         price_history[sym].pop(0)
                 radar_data[sym] = compute_radar_score(price, price_history[sym])
 
-            if status == "ACTIVE":
-                log_msg = f"[{datetime.utcnow().strftime('%H:%M:%S')}] Scanned {len(SYMBOLS)} pairs (Crypto + Gold/Silver/Oil). Active: {len(prices_map)} live."
+            # 1. Panic Close Check
+            if panic_close and active_trade:
+                sym = active_trade["symbol"]
+                curr = prices_map.get(sym, active_trade["entry"])
+                diff = (curr - active_trade["entry"]) / active_trade["entry"]
+                if active_trade["side"] == "SHORT":
+                    diff = -diff
+                pnl = active_trade["margin"] * leverage * diff
+                virtual_balance += pnl
+                virtual_pnl += pnl
+                record_closed_trade(sym, active_trade["side"], active_trade["entry"], curr, pnl)
+                active_trade = None
+                requests.patch(f"{FIREBASE_URL}/settings.json", json={"panic_close": False}, timeout=5)
+
+            # 2. Manual Quick Trade Execution from Terminal
+            manual_ord = get_manual_order()
+            if manual_ord and not active_trade:
+                m_sym = manual_ord.get("symbol", "BTCUSDT")
+                m_side = manual_ord.get("side", "LONG")
+                m_price = prices_map.get(m_sym)
+                if m_price:
+                    margin = round(virtual_balance * size_pct, 2)
+                    sl = round(m_price * (0.992 if m_side == "LONG" else 1.008), 4)
+                    tp = round(m_price * (1.018 if m_side == "LONG" else 0.982), 4)
+                    active_trade = {
+                        "symbol": m_sym, "side": m_side, "entry": m_price,
+                        "sl": sl, "tp": tp, "margin": margin, "leverage": leverage
+                    }
+                    clear_manual_order()
+
+            # 3. Monitor Active Trade Live PnL & SL/TP
+            if active_trade:
+                sym = active_trade["symbol"]
+                curr = prices_map.get(sym, active_trade["entry"])
+                diff = (curr - active_trade["entry"]) / active_trade["entry"]
+                if active_trade["side"] == "SHORT":
+                    diff = -diff
+                live_pnl = active_trade["margin"] * active_trade["leverage"] * diff
+                active_text = f"{active_trade['side']} {sym} @ ${active_trade['entry']} | PnL: ${live_pnl:+.2f}"
+
+                hit_tp = (active_trade["side"] == "LONG" and curr >= active_trade["tp"]) or (active_trade["side"] == "SHORT" and curr <= active_trade["tp"])
+                hit_sl = (active_trade["side"] == "LONG" and curr <= active_trade["sl"]) or (active_trade["side"] == "SHORT" and curr >= active_trade["sl"])
+                if hit_tp or hit_sl:
+                    virtual_balance += live_pnl
+                    virtual_pnl += live_pnl
+                    record_closed_trade(sym, active_trade["side"], active_trade["entry"], curr, live_pnl)
+                    active_trade = None
+                    active_text = "SCANNING MARKET..."
+            elif status == "ACTIVE":
                 active_text = "SCANNING MARKET..."
             else:
-                log_msg = f"[{datetime.utcnow().strftime('%H:%M:%S')}] Bot PAUSED. Live prices syncing."
                 active_text = "BOT PAUSED"
 
+            log_msg = f"[{datetime.utcnow().strftime('%H:%M:%S')} UTC] Live Feed: {len(prices_map)}/{len(SYMBOLS)} pairs | Lev: {leverage}x | Cap: {int(size_pct*100)}%"
             push_stats_to_firebase(radar_data, prices_map, log_msg, active_text)
         except Exception as e:
             print("Loop Error:", e)
