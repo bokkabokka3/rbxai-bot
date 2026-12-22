@@ -67,12 +67,12 @@ def send_telegram_alert(message):
     except Exception as e:
         return False, str(e)
 
-# --- A) 1h Trend + 1.5x Volume Filter + BTC Guard ---
+# --- A) 1h Trend + 1.5x Volume Filter + BTC Guard (Binance Vision API) ---
 def get_klines(symbol, interval="1h", limit=60):
     pair = symbol.replace("/", "").replace("USDT", "") + "USDT"
-    url = f"https://api.binance.com/api/v3/klines?symbol={pair}&interval={interval}&limit={limit}"
+    url = f"https://data-api.binance.vision/api/v3/klines?symbol={pair}&interval={interval}&limit={limit}"
     try:
-        res = requests.get(url, timeout=5)
+        res = requests.get(url, timeout=8)
         if res.status_code == 200:
             return res.json()
     except Exception:
@@ -175,7 +175,7 @@ def get_live_price(symbol):
                 return round(float(res.json()["chart"]["result"][0]["meta"].get("regularMarketPrice", 0)), 2)
         else:
             pair = symbol.replace("/", "").replace("USDT", "") + "USDT"
-            res = requests.get(f"https://api.binance.com/api/v3/ticker/price?symbol={pair}", timeout=5)
+            res = requests.get(f"https://data-api.binance.vision/api/v3/ticker/price?symbol={pair}", timeout=5)
             if res.status_code == 200:
                 return round(float(res.json()["price"]), 4)
     except Exception:
