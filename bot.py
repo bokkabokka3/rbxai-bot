@@ -1,3 +1,4 @@
+
 import os
 import time
 import threading
@@ -18,7 +19,13 @@ DELTA_API_SECRET = os.environ.get("DELTA_API_SECRET", "").strip()
 WHATSAPP_PHONE = os.environ.get("WHATSAPP_PHONE", "919912480074").strip()
 WHATSAPP_APIKEY = os.environ.get("WHATSAPP_APIKEY", "").strip()
 
-# 2.0: Added high-volatility institutional pairs
+# 2.5 PRO: Added SUI, AVAX, LINK, ADA high-volatility institutional pairs
+SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT", "ADAUSDT"]
+
+@app.route("/")
+def home():
+    return "RBXAI SMC+ICT Bot 2.5 (PRO) is running 24/7!"
+
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT"]
 
 @app.route("/")
@@ -150,7 +157,7 @@ def execute_delta_order(symbol, side, size, order_type="market_order"):
         method = "POST"
         path = "/v2/orders"
         timestamp = str(int(time.time()))
-        product_map = {"BTCUSDT": "BTCUSD", "ETHUSDT": "ETHUSD", "SOLUSDT": "SOLUSD", "XRPUSDT": "XRPUSD", "DOGEUSDT": "DOGEUSD", "BNBUSDT": "BNBUSD"}
+        product_map = {"BTCUSDT": "BTCUSD", "ETHUSDT": "ETHUSD", "SOLUSDT": "SOLUSD", "XRPUSDT": "XRPUSD", "DOGEUSDT": "DOGEUSD", "BNBUSDT": "BNBUSD", "SUIUSDT": "SUIUSD", "AVAXUSDT": "AVAXUSD", "LINKUSDT": "LINKUSD", "ADAUSDT": "ADAUSD"}
         delta_sym = product_map.get(symbol, symbol)
         payload = json.dumps({
             "product_symbol": delta_sym,
@@ -339,6 +346,7 @@ def trading_bot_loop():
     pending_setups = {}
     consecutive_losses = 0
     MAX_DAILY_LOSSES = 3
+    DAILY_PROFIT_TARGET = 10.0  # 2.5 PRO: +$10 Daily Profit Target (Auto-Pause to protect gains)
     RISK_PER_TRADE_PCT = 0.02
 
     while True:
@@ -379,6 +387,18 @@ def trading_bot_loop():
                 elif status == "ACTIVE":
                     live_prices_dict = {}
                     scan_logs = []
+                    radar_scores = {}
+
+                    # 2.5 PRO: Daily Profit Target Protection
+                    if paper_pnl >= DAILY_PROFIT_TARGET:
+                        update_firebase_data("rbxai_bot/settings", {"status": "PAUSED"})
+                        update_firebase_data("rbxai_bot/stats", {"last_log": f"🎯 Daily Profit Target (+${DAILY_PROFIT_TARGET:.2f}) reached! Bot AUTO-PAUSED to protect gains."})
+                        send_whatsapp_alert(f"🎯 DAILY TARGET HIT!\nProfit: +${paper_pnl:.2f}\nBot AUTO-PAUSED to protect your gains!")
+                        time.sleep(5)
+                        continue
+
+                    # 2.5 PRO: Check BTC Macro Trend for Altcoin Correlation Filter
+                    btc_mtf_trend = get_mtf_trend("BTCUSDT")
 
                     approval = get_firebase_data("rbxai_bot/pending_approval")
                     if approval and approval.get("status") == "APPROVED" and active_trade is None:
@@ -561,6 +581,16 @@ def trading_bot_loop():
                                     scan_logs.append(f"⌛ Pending FVG expired for {sym}")
                             elif len(price_history[sym]) >= 20:
                                 signal, b_score, s_score, reasons, sl_lvl, tp_lvl, fvg_zone = analyze_smc_ict(price_history[sym], symbol=sym)
+                                # 2.5 PRO: Signal Confidence Radar (0% - 100%)
+                                conf_pct = min(98, max(b_score, s_score) * 25)
+                                radar_scores[sym] = {"pct": conf_pct, "status": signal if signal != "HOLD" else "WAIT", "reason": reasons[:28]}
+
+                                # 2.5 PRO: BTC Correlation Check (Block Altcoin LONG if BTC is Bearish)
+                                if sym != "BTCUSDT" and signal == "LONG" and btc_mtf_trend == "BEAR":
+                                    scan_logs.append(f"🛡️ {sym} LONG blocked by BTC BEAR trend")
+                                    radar_scores[sym] = {"pct": 30, "status": "BTC-BLK", "reason": "BTC Bearish"}
+                                    signal = "HOLD"
+
                                 if signal in ("LONG", "SHORT"):
                                     if fvg_zone:
                                         pending_setups[sym] = {
@@ -590,6 +620,7 @@ def trading_bot_loop():
 
                     update_firebase_data("rbxai_bot/stats", {
                         "prices": live_prices_dict,
+                        "radar": radar_scores,
                         "last_log": " | ".join(scan_logs[-2:]) if scan_logs else "Scanning...",
                         "active_trade": f"{active_trade['side']} {active_trade['symbol']} @ ${active_trade['entry']:.2f}" if active_trade else "SCANNING MARKET..."
                     })
