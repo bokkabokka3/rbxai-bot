@@ -36,7 +36,7 @@
                     R
                 </div>
                 <div>
-                    <h1 class="text-base font-bold text-white leading-tight">RBXAI Crypto</h1>
+                    <h1 class="text-base font-bold text-white leading-tight">RBXAI Crypto <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">2.0 PRO</span></h1>
                     <div class="flex items-center gap-1.5 text-[11px] font-medium">
                         <span id="connDot" class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot"></span>
                         <span id="connText" class="text-emerald-400">Connecting Firebase...</span>
@@ -140,6 +140,16 @@
             <button onclick="triggerPanicClose()" class="w-full py-3 rounded-xl text-xs font-extrabold tracking-wide bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-900/30 transition active:scale-95">
                 PANIC CLOSE ALL
             </button>
+            <!-- 2.0: AI Auto-Pilot Switch -->
+            <div class="flex items-center justify-between bg-[#0b0e14] rounded-xl px-3 py-2.5 border border-slate-800/80">
+                <div>
+                    <div class="text-xs font-bold text-white">🤖 AI Auto-Pilot Mode</div>
+                    <div class="text-[10px] text-slate-400">Auto-execute A+ setups without approval</div>
+                </div>
+                <button id="autoPilotBtn" onclick="toggleAutoPilot()" class="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700 transition active:scale-95">
+                    MANUAL
+                </button>
+            </div>
             <div class="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-3">
                 <div>
                     <div class="text-[11px] font-semibold text-slate-400 mb-1.5">Leverage</div>
@@ -179,52 +189,42 @@
                     <div class="text-xs font-bold text-white">SOL/USDT</div>
                     <div id="price-SOLUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
                 </button>
-            </div>
-        </section>
-
-        <!-- Live Commodities (Gold, Silver, Crude Oil) -->
-        <section class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-                <h2 class="text-xs font-bold text-amber-400 uppercase tracking-wider">Live Commodities</h2>
-                <span class="text-[11px] text-slate-500">Tap to view chart</span>
-            </div>
-            <div class="grid grid-cols-3 gap-2.5">
-                <button onclick="loadChart('OANDA:XAUUSD', 'GOLD (XAU/USD)')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-amber-500 transition active:scale-95">
-                    <div class="text-xs font-bold text-amber-300">GOLD</div>
-                    <div class="text-[11px] font-medium text-slate-400 mt-1">XAU/USD</div>
+                <button onclick="loadChart('BINANCE:XRPUSDT', 'XRP/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
+                    <div class="text-xs font-bold text-white">XRP/USDT</div>
+                    <div id="price-XRPUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
                 </button>
-                <button onclick="loadChart('OANDA:XAGUSD', 'SILVER (XAG/USD)')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-slate-400 transition active:scale-95">
-                    <div class="text-xs font-bold text-slate-200">SILVER</div>
-                    <div class="text-[11px] font-medium text-slate-400 mt-1">XAG/USD</div>
+                <button onclick="loadChart('BINANCE:DOGEUSDT', 'DOGE/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
+                    <div class="text-xs font-bold text-white">DOGE/USDT</div>
+                    <div id="price-DOGEUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
                 </button>
-                <button onclick="loadChart('TVC:USOIL', 'CRUDE OIL (WTI)')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-sky-400 transition active:scale-95">
-                    <div class="text-xs font-bold text-sky-300">CRUDE OIL</div>
-                    <div class="text-[11px] font-medium text-slate-400 mt-1">USOIL / WTI</div>
+                <button onclick="loadChart('BINANCE:BNBUSDT', 'BNB/USDT')" class="coin-btn glass-card rounded-xl p-3 text-left hover:border-blue-500 transition active:scale-95">
+                    <div class="text-xs font-bold text-white">BNB/USDT</div>
+                    <div id="price-BNBUSDT" class="text-[11px] font-semibold text-emerald-400 mt-1">Loading...</div>
                 </button>
             </div>
         </section>
 
         <!-- Live TradingView Candlestick Chart -->
         <section class="glass-card rounded-2xl overflow-hidden shadow-xl">
-            <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                <span id="chartTitle" class="text-xs font-bold text-white">BTC/USDT • 5m Live Chart</span>
-                <div class="flex items-center gap-1">
-                    <button onclick="setIntervalTime('1')" class="tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:bg-blue-600 hover:text-white transition" data-tf="1">1m</button>
-                    <button onclick="setIntervalTime('5')" class="tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-blue-600 text-white transition" data-tf="5">5m</button>
-                    <button onclick="setIntervalTime('15')" class="tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:bg-blue-600 hover:text-white transition" data-tf="15">15m</button>
-                    <button onclick="setIntervalTime('60')" class="tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:bg-blue-600 hover:text-white transition" data-tf="60">1h</button>
-                    <button onclick="setIntervalTime('240')" class="tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:bg-blue-600 hover:text-white transition" data-tf="240">4h</button>
-                    <button onclick="setIntervalTime('D')" class="tf-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:bg-blue-600 hover:text-white transition" data-tf="D">1D</button>
-                </div>
+        <!-- 2.0: Win Rate & Analytics Dashboard -->
+        <section class="glass-card rounded-2xl p-4 shadow-xl">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-xs font-bold text-amber-400 uppercase tracking-wider">📈 2.0 Performance Analytics</h2>
+                <span class="text-[10px] font-semibold text-slate-400">Live Stats</span>
             </div>
-            <div class="w-full h-[460px] bg-[#131722]">
-                <iframe
-                    id="tv_chart_iframe"
-                    src="https://s.tradingview.com/widgetembed/?symbol=BINANCE:BTCUSDT&interval=5&theme=dark&style=1&timezone=Asia%2FKolkata&locale=en&hidesidetoolbar=0&allow_symbol_change=1"
-                    style="width: 100%; height: 100%; border: 0;"
-                    allowfullscreen
-                    loading="lazy">
-                </iframe>
+            <div class="grid grid-cols-3 gap-2.5 text-center">
+                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80">
+                    <div class="text-[10px] text-slate-400">Win Rate</div>
+                    <div id="statWinRate" class="text-sm font-extrabold text-emerald-400 mt-0.5">0%</div>
+                </div>
+                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80">
+                    <div class="text-[10px] text-slate-400">Best Trade</div>
+                    <div id="statBestTrade" class="text-sm font-extrabold text-sky-400 mt-0.5">$0.00</div>
+                </div>
+                <div class="bg-[#0b0e14] rounded-xl p-2.5 border border-slate-800/80">
+                    <div class="text-[10px] text-slate-400">Wins / Losses</div>
+                    <div id="statWL" class="text-sm font-extrabold text-white mt-0.5">0 / 0</div>
+                </div>
             </div>
         </section>
 
@@ -272,6 +272,7 @@
         const FIREBASE_BASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com";
         let currentStatus = "PAUSED";
         let currentMode = "PAPER";
+        let currentAutoPilot = false;
         let currentTvSymbol = "BINANCE:BTCUSDT";
         let currentLabel = "BTC/USDT";
         let currentInterval = "5";
@@ -306,6 +307,7 @@
 
         function enableSoundAndNotif() {
             playAlertBeep();
+            localStorage.setItem("rbxai_alert_enabled", "true");
             const btn = document.getElementById("soundToggleBtn");
             btn.textContent = "🔔 Alert ON";
             btn.className = "px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
@@ -388,62 +390,35 @@
                     modeBadge.className = currentMode === "LIVE"
                         ? "px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
                         : "px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-400 border border-sky-500/30";
-                }
 
-                if (data && data.stats) {
-                    const stats = data.stats;
-                    const accHeader = document.getElementById("accountHeaderLabel");
-                    const balEl = document.getElementById("balanceText");
-                    const balLbl = document.getElementById("balanceLabel");
-                    const pnlEl = document.getElementById("pnlText");
-                    const pnlLbl = document.getElementById("pnlLabel");
-                    const tradeEl = document.getElementById("activeTradeText");
-                    const portfolioBox = document.getElementById("livePortfolioBox");
-
-                    if (currentMode === "LIVE") {
-                        accHeader.textContent = "Real Account (Delta Exchange)";
-                        accHeader.className = "text-xs font-semibold text-emerald-400 uppercase tracking-wider";
-                        portfolioBox.classList.remove("hidden");
-                        balLbl.textContent = "Delta USD Balance";
-                        pnlLbl.textContent = "Live Total PnL";
-                        balEl.textContent = stats.live_balance || "$0.00";
-                        const livePnl = stats.live_pnl || "$0.00";
-                        pnlEl.textContent = livePnl;
-                        pnlEl.className = livePnl.includes("-")
-                            ? "text-xl font-extrabold text-rose-400"
-                            : "text-xl font-extrabold text-slate-300";
-                        document.getElementById("liveUsdtFuturesText").textContent = `${stats.live_balance || "$0.00"} / ${stats.live_futures || "$0.00"}`;
-                        document.getElementById("liveHoldingsText").textContent = stats.live_holdings || "No Active Coins";
-                        tradeEl.textContent = stats.live_active_trade || "NO REAL POSITIONS";
-                    } else {
-                        accHeader.textContent = "Virtual Account (Demo)";
-                        accHeader.className = "text-xs font-semibold text-sky-400 uppercase tracking-wider";
-                        portfolioBox.classList.add("hidden");
-                        balLbl.textContent = "Virtual Balance";
-                        pnlLbl.textContent = "Virtual PnL";
-                        if (stats.balance) balEl.textContent = stats.balance;
-                        if (stats.pnl) {
-                            pnlEl.textContent = stats.pnl;
-                            pnlEl.className = stats.pnl.includes("-")
-                                ? "text-xl font-extrabold text-rose-400"
-                                : "text-xl font-extrabold text-emerald-400";
-                        }
-                        if (stats.active_trade) {
-                            tradeEl.textContent = stats.active_trade;
+                    currentAutoPilot = Boolean(data.settings.auto_pilot);
+                    const apBtn = document.getElementById("autoPilotBtn");
+                    if (apBtn) {
+                        if (currentAutoPilot) {
+                            apBtn.textContent = "AUTO ON";
+                            apBtn.className = "px-3 py-1.5 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/40 transition active:scale-95";
+                        } else {
+                            apBtn.textContent = "MANUAL";
+                            apBtn.className = "px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700 transition active:scale-95";
                         }
                     }
-
-                    if (stats.last_log) {
-                        document.getElementById("botLogBox").textContent = stats.last_log;
-                    }
                 }
-
-                // Trade History Table Render
+                // Trade History Table Render & 2.0 Analytics
                 const tbody = document.getElementById("tradeHistoryBody");
                 const countEl = document.getElementById("historyCount");
                 if (data && data.history) {
                     const records = Object.values(data.history).reverse();
                     countEl.textContent = `${records.length} Trades`;
+                    const wins = records.filter(r => parseFloat(r.pnl) >= 0).length;
+                    const losses = records.length - wins;
+                    const winRate = records.length > 0 ? Math.round((wins / records.length) * 100) : 0;
+                    const best = records.reduce((max, r) => Math.max(max, parseFloat(r.pnl) || 0), 0);
+                    const wrEl = document.getElementById("statWinRate");
+                    const btEl = document.getElementById("statBestTrade");
+                    const wlEl = document.getElementById("statWL");
+                    if (wrEl) wrEl.textContent = `${winRate}%`;
+                    if (btEl) btEl.textContent = `+$${best.toFixed(2)}`;
+                    if (wlEl) wlEl.textContent = `${wins} / ${losses}`;
                     tbody.innerHTML = records.slice(0, 20).map(r => {
                         const isWin = parseFloat(r.pnl) >= 0;
                         const sideClass = r.side === "LONG" ? "text-emerald-400" : "text-rose-400";
@@ -500,7 +475,7 @@
         }
 
         async function fetchDirectCryptoPrices() {
-            const symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
+            const symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT"];
             for (const sym of symbols) {
                 try {
                     const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${sym}`);
@@ -548,6 +523,11 @@
             patchSettings({ mode: mode }, `Switched to ${mode} MODE`);
         }
 
+        function toggleAutoPilot() {
+            const nextState = !currentAutoPilot;
+            patchSettings({ auto_pilot: nextState }, nextState ? "🤖 AI Auto-Pilot ENABLED!" : "Switched to MANUAL Approval Mode");
+        }
+
         function triggerPanicClose() {
             patchSettings({ panic_close: true, status: "PAUSED" }, "PANIC CLOSE sent! Closing all trades...");
         }
@@ -568,6 +548,15 @@
         }
 
         window.onload = function () {
+            if (localStorage.getItem("rbxai_alert_enabled") === "true") {
+                const btn = document.getElementById("soundToggleBtn");
+                btn.textContent = "🔔 Alert ON";
+                btn.className = "px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+                document.addEventListener("click", () => {
+                    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    if (audioCtx.state === "suspended") audioCtx.resume();
+                }, { once: true });
+            }
             fetchBotData();
             fetchDirectCryptoPrices();
             setInterval(fetchBotData, 3000);
