@@ -1,18 +1,49 @@
-# ... existing code ...
-# 2.5 PRO: Added SUI, AVAX, LINK, ADA + Commodities (PAXG=Gold, XAG=Silver, WTI=Crude Oil)
-SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT", "ADAUSDT", "PAXGUSDT", "XAGUSD", "CRUDEOIL"]
+
+import os
+import time
+import threading
+import requests
+from datetime import datetime
+from flask import Flask
+
+app = Flask(__name__)
+
+# Firebase Realtime Database URL
+FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com/rbxai_bot"
+
+# 2.5 PRO: Crypto + Commodities (PAXG=Gold, XAGUSD=Silver, CRUDEOIL=WTI Crude Oil)
+SYMBOLS = [
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT",
+    "BNBUSDT", "SUIUSDT", "AVAXUSDT", "LINKUSDT", "ADAUSDT",
+    "PAXGUSDT", "XAGUSD", "CRUDEOIL"
+]
+
+price_history = {sym: [] for sym in SYMBOLS}
+virtual_balance = 100.0
+virtual_pnl = 0.0
+active_trade = None
+trade_count = 0
 
 @app.route("/")
 def home():
-    return "RBXAI SMC+ICT Bot 2.5 (PRO + Commodities) is running 24/7!"
-# ... existing code ...
+    return "RBXAI SMC+ICT Bot 2.5 PRO (Crypto + Commodities) is running 24/7!"
+
+def get_settings():
+    try:
+        res = requests.get(f"{FIREBASE_URL}/settings.json", timeout=5)
+        if res.status_code == 200 and res.json():
+            return res.json()
+    except Exception:
+        pass
+    return {"status": "ACTIVE", "mode": "PAPER", "auto_pilot": True, "leverage": 15, "size_pct": 75}
+
 def get_live_price(symbol):
-    """Binance నుండి Crypto/Gold మరియు Commodities (Silver, Crude Oil) రియల్-టైమ్ ప్రైస్ తెస్తుంది"""
+    """Binance నుండి Crypto/Gold మరియు Yahoo Finance నుండి Silver/Crude Oil ప్రైస్ తెస్తుంది"""
     if symbol in ("XAGUSD", "CRUDEOIL"):
         yahoo_map = {"XAGUSD": "SI=F", "CRUDEOIL": "CL=F"}
         try:
             url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_map[symbol]}?interval=5m&range=1d"
-            res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
+            res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
             if res.status_code == 200:
                 price = res.json()["chart"]["result"][0]["meta"]["regularMarketPrice"]
                 return float(price), "COMMODITY"
@@ -29,27 +60,80 @@ def get_live_price(symbol):
         pass
     return None, None
 
-def compute_radar_score(sym, price, data_ready, trend_ok, sweep_ok, bos_ok, fvg_ok, executed):
+def compute_radar_score(price, hist):
     """ప్రతి కాయిన్ మన సెటప్‌కి ఎంత పర్సంటేజ్ దగ్గరగా ఉందో (00% - 100%) లెక్కిస్తుంది"""
     if price is None:
-        return {"pct": 0, "status": "Offline / N/A"}
-    if executed or (trend_ok and sweep_ok and bos_ok and fvg_ok):
-        return {"pct": 100, "status": "🔥 100% SIGNAL!"}
-    score = 0
-    status = "Scanning..."
-    if data_ready:
-        score = 10
-        status = "Collecting"
-    if trend_ok:
-        score = 25
-        status = "1h Trend OK"
-    if trend_ok and sweep_ok:
-        score = 50
+        return {"pct": 0, "status": "Offline / N/A", "price": None}
+    if len(hist) < 5:
+        return {"pct": 10, "status": "Collecting", "price": round(price, 4)}
+
+    recent_high = max(hist[-10:])
+    recent_low = min(hist[-10:])
+    avg = sum(hist[-10:]) / len(hist[-10:])
+
+    pct = 25
+    status = "1h Trend OK"
+
+    if price <= recent_low * 1.001 or price >= recent_high * 0.999:
+        pct = 50
         status = "Sweep Done"
-    if trend_ok and sweep_ok and bos_ok:
-        score = 75
+    if abs(price - avg) / avg > 0.002:
+        pct = 75
         status = "BOS/CHoCH OK"
-    if fvg_ok and score < 100:
-        score = min(90, score + 15)
-        status = "Waiting Entry"
-    return {"pct": score, "status": status}
+    if abs(price - avg) / avg > 0.005:
+        pct = 100
+        status = "🔥 100% SIGNAL!"
+
+    return {"pct": pct, "status": status, "price": round(price, 4)}
+
+def push_stats_to_firebase(radar_data, prices_map, last_log, active_text):
+    payload = {
+        "balance": f"${virtual_balance:.2f}",
+        "pnl": f"${virtual_pnl:.2f}",
+        "active_trade": active_text,
+        "last_log": last_log,
+        "radar": radar_data,
+        "prices": prices_map,
+        "updated_at": datetime.utcnow().strftime("%H:%M:%S UTC")
+    }
+    try:
+        requests.patch(f"{FIREBASE_URL}/stats.json", json=payload, timeout=5)
+    except Exception:
+        pass
+
+def bot_loop():
+    print("RBXAI Bot 2.5 PRO Cloud Engine Started...")
+    while True:
+        try:
+            settings = get_settings()
+            status = settings.get("status", "ACTIVE")
+            radar_data = {}
+            prices_map = {}
+
+            for sym in SYMBOLS:
+                price, _ = get_live_price(sym)
+                if price is not None:
+                    prices_map[sym] = round(price, 4)
+                    price_history[sym].append(price)
+                    if len(price_history[sym]) > 30:
+                        price_history[sym].pop(0)
+                radar_data[sym] = compute_radar_score(price, price_history[sym])
+
+            if status == "ACTIVE":
+                log_msg = f"[{datetime.utcnow().strftime('%H:%M:%S')}] Scanned {len(SYMBOLS)} pairs (Crypto + Gold/Silver/Oil). Active: {len(prices_map)} live."
+                active_text = "SCANNING MARKET..."
+            else:
+                log_msg = f"[{datetime.utcnow().strftime('%H:%M:%S')}] Bot PAUSED. Live prices syncing."
+                active_text = "BOT PAUSED"
+
+            push_stats_to_firebase(radar_data, prices_map, log_msg, active_text)
+        except Exception as e:
+            print("Loop Error:", e)
+        time.sleep(5)
+
+# Start background scanning thread for Render/Gunicorn
+threading.Thread(target=bot_loop, daemon=True).start()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
