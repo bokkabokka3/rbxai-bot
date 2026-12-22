@@ -47,7 +47,7 @@ def get_delta_live_balance():
             "api-key": DELTA_API_KEY,
             "timestamp": timestamp,
             "signature": signature,
-            "User-Agent": "rbxai-bot-3.0"
+            "User-Agent": "rbxai-bot-3.1"
         }
         res = requests.get(f"{DELTA_BASE_URL}{path}", headers=headers, timeout=8)
         if res.status_code == 200:
@@ -69,7 +69,7 @@ def send_telegram_alert(message):
     except Exception as e:
         return False, str(e)
 
-# --- Unified Data Fetching (Crypto: Binance Vision, Gold/Silver: Yahoo Finance) ---
+# --- Unified Data Fetching ---
 def get_klines(symbol, interval="1h", limit=250):
     if symbol in COMMODITY_MAP:
         y_sym = COMMODITY_MAP[symbol]
@@ -180,43 +180,49 @@ def btc_guard_safe():
     return abs((close_p - open_p) / open_p) * 100 < 1.0
 
 def strict_trade_filter(symbol, side):
-    """హైబ్రిడ్ సెటప్: SOLUSDT & XAUUSD -> EMA50 + 1.5x Vol | మిగతావి -> EMA 9/21/200 + RSI(14)"""
+    """ANTI-FAKEOUT ఫిల్టర్: SOL & Gold -> EMA200 + EMA50 + RSI + 1.8x Vol | మిగతావి -> EMA 9/21/200 + RSI"""
     if symbol in CRYPTO_SYMBOLS and symbol != "BTCUSDT" and not btc_guard_safe():
         return False, "BTC Guard Active (±1% spike)"
 
     klines = get_klines(symbol, interval="1h", limit=250)
     if len(klines) < 205:
         return False, "Not enough data"
+    opens = [float(k[1]) for k in klines]
     closes = [float(k[4]) for k in klines]
     volumes = [float(k[5]) for k in klines]
+    ema200 = calc_ema_list(closes, 200)[-1]
+    rsi = calc_rsi_list(closes, 14)[-1]
+    curr_price = closes[-1]
 
     if symbol in ["SOLUSDT", "XAUUSD"]:
         ema50 = calc_ema_list(closes, 50)[-1]
         avg_vol = sum(volumes[-21:-1]) / 20
-        vol_ok = avg_vol > 0 and volumes[-1] >= avg_vol * 1.5
-        if side == "LONG" and closes[-1] > ema50 and closes[-1] > closes[-2] and vol_ok:
-            return True, f"{symbol} EMA50 + 1.5x Vol OK"
-        if side == "SHORT" and closes[-1] < ema50 and closes[-1] < closes[-2] and vol_ok:
-            return True, f"{symbol} EMA50 + 1.5x Vol OK"
-        return False, f"{symbol} EMA50 filter not met"
+        vol_ok = avg_vol > 0 and volumes[-1] >= avg_vol * 1.8
+        if side == "LONG":
+            bull_candle = closes[-1] > opens[-1] and closes[-1] > closes[-2]
+            if curr_price > ema200 and curr_price > ema50 and bull_candle and vol_ok and (50 <= rsi <= 68):
+                return True, f"{symbol} ANTI-FAKE (EMA200+50+RSI+1.8x) OK"
+        else:
+            bear_candle = closes[-1] < opens[-1] and closes[-1] < closes[-2]
+            if curr_price < ema200 and curr_price < ema50 and bear_candle and vol_ok and (32 <= rsi <= 50):
+                return True, f"{symbol} ANTI-FAKE (EMA200+50+RSI+1.8x) OK"
+        return False, f"{symbol} anti-fake filter not met"
 
     ema9 = calc_ema_list(closes, 9)
     ema21 = calc_ema_list(closes, 21)
-    ema200 = calc_ema_list(closes, 200)
-    rsi = calc_rsi_list(closes, 14)[-1]
-    curr_price = closes[-1]
 
     if side == "LONG":
-        if curr_price <= ema200[-1]: return False, "Below EMA200"
+        if curr_price <= ema200: return False, "Below EMA200"
         if not (ema9[-1] > ema21[-1]): return False, "EMA9 not above EMA21"
         if not (50 <= rsi <= 70): return False, f"RSI {rsi:.1f} not in 50-70"
     else:
-        if curr_price >= ema200[-1]: return False, "Above EMA200"
+        if curr_price >= ema200: return False, "Above EMA200"
         if not (ema9[-1] < ema21[-1]): return False, "EMA9 not below EMA21"
         if not (30 <= rsi <= 50): return False, f"RSI {rsi:.1f} not in 30-50"
     return True, "EMA 9/21/200 + RSI OK"
 
-def simulate_strategy(klines, mode="ema9_21_200", start_bal=1000.0):
+def simulate_strategy(klines, mode="anti_fake", start_bal=1000.0):
+    opens = [float(k[1]) for k in klines]
     closes = [float(k[4]) for k in klines]
     highs = [float(k[2]) for k in klines]
     lows = [float(k[3]) for k in klines]
@@ -246,19 +252,22 @@ def simulate_strategy(klines, mode="ema9_21_200", start_bal=1000.0):
                     balance *= (1 + tp_pct); wins += 1; in_trade = False
             continue
 
-        if mode == "old_ema50":
-            avg_vol = sum(vols[i-20:i]) / 20
-            vol_spike = avg_vol > 0 and vols[i] >= avg_vol * 1.5
-            if vol_spike and closes[i] > ema50_list[i] and closes[i] > closes[i-1]:
+        avg_vol = sum(vols[i-20:i]) / 20
+        rsi = rsi_list[i]
+
+        if mode == "anti_fake":
+            vol_ok = avg_vol > 0 and vols[i] >= avg_vol * 1.8
+            bull_c = closes[i] > opens[i] and closes[i] > closes[i-1]
+            bear_c = closes[i] < opens[i] and closes[i] < closes[i-1]
+            if vol_ok and closes[i] > ema200_list[i] and closes[i] > ema50_list[i] and bull_c and (50 <= rsi <= 68):
                 in_trade, side = True, "LONG"
                 sl, tp = closes[i] * (1 - sl_pct), closes[i] * (1 + tp_pct)
-            elif vol_spike and closes[i] < ema50_list[i] and closes[i] < closes[i-1]:
+            elif vol_ok and closes[i] < ema200_list[i] and closes[i] < ema50_list[i] and bear_c and (32 <= rsi <= 50):
                 in_trade, side = True, "SHORT"
                 sl, tp = closes[i] * (1 + sl_pct), closes[i] * (1 - tp_pct)
         else:
             cross_up = ema9_list[i-1] <= ema21_list[i-1] and ema9_list[i] > ema21_list[i]
             cross_down = ema9_list[i-1] >= ema21_list[i-1] and ema9_list[i] < ema21_list[i]
-            rsi = rsi_list[i]
             if cross_up and closes[i] > ema200_list[i] and (50 <= rsi <= 70):
                 in_trade, side = True, "LONG"
                 sl, tp = closes[i] * (1 - sl_pct), closes[i] * (1 + tp_pct)
@@ -283,8 +292,8 @@ def run_1year_comparison(symbol="BTCUSDT"):
         return {"error": f"Insufficient data ({len(klines)} candles)"}
     return {
         "candles_tested": len(klines),
-        "old_EMA50_1.5x_RR1_2": simulate_strategy(klines, mode="old_ema50"),
-        "new_EMA9_21_200_RSI_RR1_2": simulate_strategy(klines, mode="ema9_21_200")
+        "anti_fake_EMA200_50_RSI_1.8x": simulate_strategy(klines, mode="anti_fake"),
+        "EMA9_21_200_RSI": simulate_strategy(klines, mode="ema9_21_200")
     }
 
 def get_live_price(symbol):
@@ -453,7 +462,7 @@ def bot_loop():
 
 @app.route("/")
 def home():
-    return jsonify({"status": "RBXAI 3.0 HYBRID PRO ONLINE", "balance": f"${virtual_balance:.2f}", "active_trades": len(active_trades)})
+    return jsonify({"status": "RBXAI 3.1 ANTI-FAKE ONLINE", "balance": f"${virtual_balance:.2f}", "active_trades": len(active_trades)})
 
 @app.route("/delta-test")
 def delta_test():
@@ -477,12 +486,12 @@ def reset_demo():
 
 @app.route("/telegram-test")
 def telegram_test():
-    ok, detail = send_telegram_alert("✅ <b>RBXAI 3.0 HYBRID PRO Test Alert!</b>\nTelegram Bot & Render Server Connected!")
+    ok, detail = send_telegram_alert("✅ <b>RBXAI 3.1 ANTI-FAKE Test Alert!</b>\nTelegram Bot & Render Server Connected!")
     return jsonify({"ok": ok, "detail": detail, "has_token": bool(TELEGRAM_BOT_TOKEN), "has_chat_id": bool(TELEGRAM_CHAT_ID)})
 
 @app.route("/backtest")
 def backtest_endpoint():
-    results = {coin: run_1year_comparison(coin) for coin in ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XAUUSD", "XAGUSD"]}
+    results = {coin: run_1year_comparison(coin) for coin in ["SOLUSDT", "XAUUSD", "BTCUSDT", "ETHUSDT", "XAGUSD"]}
     return jsonify(results)
 
 threading.Thread(target=bot_loop, daemon=True).start()
