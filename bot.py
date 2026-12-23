@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v6.4 ULTRA-FAST — BACKGROUND YFINANCE + 2-4s CRYPTO SCANNING
+#   RBXAI v6.5 SNIPER — BOS/CHoCH REQUIRED + CORRELATION GUARD + KZ ONLY
 # =====================================================================
 CRYPTO_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
@@ -45,10 +45,9 @@ COINDCX_API_KEY = os.environ.get("COINDCX_API_KEY", "")
 COINDCX_API_SECRET = os.environ.get("COINDCX_API_SECRET", "")
 COINDCX_MARGIN_CURRENCY = "INR"
 
-# Shared Caches (updated by background thread so main loop never blocks)
 NEWS_CACHE = {}
 CHANGE_CACHE = {}
-COMMODITY_CACHE = {}  # {sym: {"info": ..., "ts": ...}}
+COMMODITY_CACHE = {}
 cache_lock = threading.Lock()
 
 BULL_WORDS = {"surge", "rally", "soar", "bullish", "etf", "approval", "cut", "record", "gain", "jump", "high", "buy", "boost"}
@@ -227,7 +226,6 @@ def get_commodity_klines(ticker, interval="5m", period="5d"):
 
 
 def get_crypto_24h_changes_bulk():
-    """Fetch ALL 24h changes in ONE single fast API call."""
     try:
         res = requests.get("https://data-api.binance.vision/api/v3/ticker/24hr", timeout=4)
         if res.status_code == 200:
@@ -391,9 +389,11 @@ def analyze_smc_pro(symbol, btc_bias, in_kz, is_commodity=False):
     status = "Scanning SMC..."
     direction = "WAIT"
     tags = []
+    has_structure_break = False
 
     if htf_bull or bull_bos or bull_choch:
         direction = "LONG"
+        has_structure_break = bool(bull_bos or bull_choch)
         if htf_bull: radar_pct += 10
         if htf_1h_trend == "BULL": radar_pct += 10; tags.append("1H-BULL")
         if bull_bos: radar_pct += 18; tags.append("BOS")
@@ -409,6 +409,7 @@ def analyze_smc_pro(symbol, btc_bias, in_kz, is_commodity=False):
 
     elif htf_bear or bear_bos or bear_choch:
         direction = "SHORT"
+        has_structure_break = bool(bear_bos or bear_choch)
         if htf_bear: radar_pct += 10
         if htf_1h_trend == "BEAR": radar_pct += 10; tags.append("1H-BEAR")
         if bear_bos: radar_pct += 18; tags.append("BOS")
@@ -434,11 +435,24 @@ def analyze_smc_pro(symbol, btc_bias, in_kz, is_commodity=False):
         radar_pct = min(radar_pct, 55); status = "Spike Guard"
     elif htf_blocked:
         radar_pct = min(radar_pct, 60); status = f"1H {htf_1h_trend} Block"
+    elif not has_structure_break:
+        radar_pct = min(radar_pct, 70); status = f"No BOS/CHoCH | {status}"
+    elif not in_kz:
+        radar_pct = min(radar_pct, 72); status = f"Wait KZ | {status}"
 
     radar_pct = max(10, min(99, radar_pct))
     valid_zone = (direction == "LONG" and (in_discount or bull_choch)) or (direction == "SHORT" and (in_premium or bear_choch))
+
+    # v6.5 SNIPER: Requires BOS/CHoCH + Kill-Zone + Zone + Guards clear
     action = direction if (
-        radar_pct >= MIN_RADAR_ENTRY and len(tags) >= 2 and valid_zone and not btc_blocked and not htf_blocked and not chasing_spike
+        radar_pct >= MIN_RADAR_ENTRY
+        and len(tags) >= 2
+        and has_structure_break
+        and in_kz
+        and valid_zone
+        and not btc_blocked
+        and not htf_blocked
+        and not chasing_spike
     ) else "HOLD"
 
     sl_long = min(l5[i - 3 : i + 1])
@@ -459,12 +473,21 @@ def analyze_smc_pro(symbol, btc_bias, in_kz, is_commodity=False):
     }
 
 
+def is_correlated_blocked(sym, side, is_comm):
+    """Prevents opening 2 crypto trades in the exact same direction (avoids double loss)."""
+    if is_comm:
+        return False
+    for t in open_trades.values():
+        t_is_comm = t["symbol"] in COMMODITY_SYMBOLS
+        if (not t_is_comm) and t["side"] == side:
+            return True
+    return False
+
+
 def background_yfinance_worker():
-    """Runs completely separately so slow yfinance / news never blocks crypto scanning."""
     log("Background yfinance worker started (commodities + news)...")
     while True:
         in_kz = is_kill_zone()
-        # 1. Update Commodities
         for sym, ticker in COMMODITY_SYMBOLS.items():
             try:
                 info = analyze_smc_pro(sym, "NEUTRAL", in_kz, is_commodity=True)
@@ -481,7 +504,6 @@ def background_yfinance_worker():
                 pass
             time.sleep(2)
 
-        # 2. Update News Sentiment (slow cycle)
         for sym in CRYPTO_SYMBOLS + list(COMMODITY_SYMBOLS.keys()):
             try:
                 is_comm = sym in COMMODITY_SYMBOLS
@@ -502,7 +524,7 @@ def background_yfinance_worker():
                 pass
             time.sleep(2)
 
-        time.sleep(120)  # Refresh commodities & news every 2 minutes
+        time.sleep(120)
 
 
 def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
@@ -533,7 +555,7 @@ def open_trade(sym, side, entry_price, sl_price, reason="SMC Setup"):
     save_state()
     log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | Lev:{LEVERAGE}x | TP:${tp_price} | SL:${sl_price}")
     send_telegram(
-        f"🧠 <b>SMC v6.4 FAST [{bot_mode}] {side}</b>\n"
+        f"🎯 <b>SMC v6.5 SNIPER [{bot_mode}] {side}</b>\n"
         f"Pair: <b>{sym}</b> ({LEVERAGE}x | Risk:1.5%)\n"
         f"Setup: <b>{reason}</b>\nEntry: <b>${entry_price}</b>\nTP: <b>${tp_price}</b> | SL: <b>${sl_price}</b>"
     )
@@ -611,8 +633,8 @@ def run_bot():
 
     load_state()
     threading.Thread(target=background_yfinance_worker, daemon=True).start()
-    log("RBXAI v6.4 ULTRA-FAST Started! (Crypto loop unblocked)")
-    send_telegram("⚡ <b>RBXAI v6.4 ULTRA-FAST Started!</b>\nCommodities & News moved to background thread.")
+    log("RBXAI v6.5 SNIPER Started! (BOS/CHoCH + Correlation Guard + KZ Only)")
+    send_telegram("🎯 <b>RBXAI v6.5 SNIPER Started!</b>\nStrict BOS/CHoCH + Correlation Guard + Kill-Zone Only active.")
 
     while True:
         loop_start = time.time()
@@ -662,7 +684,6 @@ def run_bot():
             radar_dict = {}
             top_coin, top_pct = "BTC", 0
 
-            # FAST Parallel Crypto Scan ONLY (~2-4s)
             crypto_results = []
             with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
                 futures = [executor.submit(analyze_smc_pro, sym, btc_bias, in_kz, False) for sym in CRYPTO_SYMBOLS]
@@ -670,7 +691,6 @@ def run_bot():
                     res = fut.result()
                     if res: crypto_results.append(res)
 
-            # Merge cached commodities instantaneously
             with cache_lock:
                 comm_results = list(COMMODITY_CACHE.values())
                 news_snap = dict(NEWS_CACHE)
@@ -683,7 +703,14 @@ def run_bot():
                 chg = chg_snap.get(sym, 0.0)
 
                 news_blocked = (info["action"] == "LONG" and news["bias"] == "BEARISH") or (info["action"] == "SHORT" and news["bias"] == "BULLISH")
-                status_text = f"NEWS BLOCK | {info['status']}" if news_blocked else info["status"]
+                corr_blocked = (info["action"] in ("LONG", "SHORT")) and is_correlated_blocked(sym, info["action"], is_comm)
+
+                if news_blocked:
+                    status_text = f"NEWS BLOCK | {info['status']}"
+                elif corr_blocked:
+                    status_text = f"CORR BLOCK | {info['status']}"
+                else:
+                    status_text = info["status"]
 
                 radar_dict[sym] = {
                     "pct": info["radar_pct"], "status": status_text, "price": info["price"],
@@ -699,7 +726,7 @@ def run_bot():
                     not paused_daily and not paused_consec and bot_status == "ACTIVE" and auto_pilot
                     and len(open_trades) < MAX_OPEN_TRADES and time.time() >= cooldown_until.get(sym, 0)
                 ):
-                    if info["action"] in ("LONG", "SHORT") and not news_blocked:
+                    if info["action"] in ("LONG", "SHORT") and not news_blocked and not corr_blocked:
                         sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
                         open_trade(sym, info["action"], info["price"], sl, f"{info['status']} ({info['radar_pct']}%) | News:{news['bias']}")
 
@@ -711,7 +738,7 @@ def run_bot():
             win_rate = round((wins_count / total_trades) * 100, 1) if total_trades > 0 else 0.0
             profit_factor = round(gross_profit_sum / gross_loss_sum, 2) if gross_loss_sum > 0 else round(gross_profit_sum, 2)
 
-            active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else ("CONSEC LOSS REST" if paused_consec else "SCANNING v6.4 FAST..."))
+            active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else ("CONSEC LOSS REST" if paused_consec else ("SCANNING v6.5 SNIPER..." if in_kz else "WAITING KILL-ZONE...")))
             scan_time = round(time.time() - loop_start, 2)
 
             firebase_patch("rbxai_bot/stats", {
@@ -720,9 +747,9 @@ def run_bot():
                 "win_rate": f"{win_rate}%", "profit_factor": profit_factor,
                 "max_drawdown": f"{round(max_drawdown_pct, 2)}%", "wins": wins_count, "losses": losses_count,
                 "scan_time_sec": scan_time,
-                "last_log": f"[{bot_mode}] v6.4 FAST | {scan_time}s | Lev:{LEVERAGE}x | Min:{MIN_RADAR_ENTRY}% | BTC:{btc_bias} | Top:{top_coin} {top_pct}%",
+                "last_log": f"[{bot_mode}] v6.5 SNIPER | {scan_time}s | KZ:{'ON' if in_kz else 'OFF'} | BTC:{btc_bias} | Top:{top_coin} {top_pct}%",
             })
-            log(f"[{bot_mode}] v6.4 FAST ({scan_time}s) Lev:{LEVERAGE}x | BTC:{btc_bias} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f}")
+            log(f"[{bot_mode}] v6.5 SNIPER ({scan_time}s) KZ:{'ON' if in_kz else 'OFF'} | BTC:{btc_bias} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f}")
         except Exception as e:
             log(f"Loop error recovered: {e}")
 
@@ -731,7 +758,7 @@ def run_bot():
 
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b"RBXAI v6.4 FAST Running!")
+        self.send_response(200); self.end_headers(); self.wfile.write(b"RBXAI v6.5 SNIPER Running!")
     def log_message(self, format, *args): return
 
 
