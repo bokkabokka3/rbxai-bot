@@ -6,12 +6,13 @@ import json
 import threading
 import requests
 import yfinance as yf
+from requests.adapters import HTTPAdapter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v6.5 SNIPER — BOS/CHoCH REQUIRED + CORRELATION GUARD + KZ ONLY
+#   RBXAI v6.5 SNIPER (TURBO) — POOLING + KLINES CACHE + 8 WORKERS
 # =====================================================================
 CRYPTO_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
@@ -35,7 +36,7 @@ CONSEC_LOSS_LIMIT = 2
 CONSEC_LOSS_PAUSE_SEC = 7200
 MAX_OPEN_TRADES = 2
 CHECK_INTERVAL_SEC = 3
-MAX_WORKERS = 5
+MAX_WORKERS = 8
 
 FIREBASE_URL = os.environ.get("FIREBASE_URL", "https://rbxai-crypto-default-rtdb.firebaseio.com")
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -45,10 +46,20 @@ COINDCX_API_KEY = os.environ.get("COINDCX_API_KEY", "")
 COINDCX_API_SECRET = os.environ.get("COINDCX_API_SECRET", "")
 COINDCX_MARGIN_CURRENCY = "INR"
 
+# Connection Pooling Sessions (Reuses TCP/SSL connections for fast scanning)
+BINANCE_SESSION = requests.Session()
+BINANCE_SESSION.mount("https://", HTTPAdapter(pool_connections=12, pool_maxsize=12))
+
+FB_SESSION = requests.Session()
+FB_SESSION.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=4))
+
+# Caches
+KLINES_CACHE = {}     # {(symbol, interval): (timestamp, data)}
 NEWS_CACHE = {}
 CHANGE_CACHE = {}
 COMMODITY_CACHE = {}
 cache_lock = threading.Lock()
+klines_lock = threading.Lock()
 
 BULL_WORDS = {"surge", "rally", "soar", "bullish", "etf", "approval", "cut", "record", "gain", "jump", "high", "buy", "boost"}
 BEAR_WORDS = {"crash", "plunge", "drop", "bearish", "hack", "exploit", "sec", "lawsuit", "ban", "dump", "slump", "fall", "low", "war", "tariff"}
@@ -94,7 +105,7 @@ def send_telegram(msg):
 
 def firebase_get(path):
     try:
-        r = requests.get(f"{FIREBASE_URL}/{path}.json", timeout=5)
+        r = FB_SESSION.get(f"{FIREBASE_URL}/{path}.json", timeout=5)
         if r.status_code == 200:
             return r.json()
     except Exception:
@@ -104,21 +115,21 @@ def firebase_get(path):
 
 def firebase_patch(path, data):
     try:
-        requests.patch(f"{FIREBASE_URL}/{path}.json", json=data, timeout=5)
+        FB_SESSION.patch(f"{FIREBASE_URL}/{path}.json", json=data, timeout=5)
     except Exception:
         pass
 
 
 def firebase_put(path, data):
     try:
-        requests.put(f"{FIREBASE_URL}/{path}.json", json=data, timeout=5)
+        FB_SESSION.put(f"{FIREBASE_URL}/{path}.json", json=data, timeout=5)
     except Exception:
         pass
 
 
 def firebase_post(path, data):
     try:
-        requests.post(f"{FIREBASE_URL}/{path}.json", json=data, timeout=5)
+        FB_SESSION.post(f"{FIREBASE_URL}/{path}.json", json=data, timeout=5)
     except Exception:
         pass
 
@@ -197,11 +208,23 @@ def place_coindcx_order(symbol, side, quantity, leverage):
 
 
 def get_klines(symbol, interval="5m", limit=220):
+    now = time.time()
+    ttl = 300 if interval == "1h" else (60 if interval == "15m" else 0)
+    if ttl > 0:
+        with klines_lock:
+            cached = KLINES_CACHE.get((symbol, interval))
+            if cached and (now - cached[0] < ttl):
+                return cached[1]
+
     url = f"https://data-api.binance.vision/api/v3/klines?symbol={symbol}&interval={interval}&limit={limit}"
     try:
-        res = requests.get(url, timeout=4)
+        res = BINANCE_SESSION.get(url, timeout=4)
         if res.status_code == 200:
-            return res.json()
+            data = res.json()
+            if ttl > 0:
+                with klines_lock:
+                    KLINES_CACHE[(symbol, interval)] = (now, data)
+            return data
     except Exception:
         pass
     return []
@@ -227,7 +250,7 @@ def get_commodity_klines(ticker, interval="5m", period="5d"):
 
 def get_crypto_24h_changes_bulk():
     try:
-        res = requests.get("https://data-api.binance.vision/api/v3/ticker/24hr", timeout=4)
+        res = BINANCE_SESSION.get("https://data-api.binance.vision/api/v3/ticker/24hr", timeout=4)
         if res.status_code == 200:
             data = res.json()
             updates = {}
@@ -443,7 +466,6 @@ def analyze_smc_pro(symbol, btc_bias, in_kz, is_commodity=False):
     radar_pct = max(10, min(99, radar_pct))
     valid_zone = (direction == "LONG" and (in_discount or bull_choch)) or (direction == "SHORT" and (in_premium or bear_choch))
 
-    # v6.5 SNIPER: Requires BOS/CHoCH + Kill-Zone + Zone + Guards clear
     action = direction if (
         radar_pct >= MIN_RADAR_ENTRY
         and len(tags) >= 2
@@ -474,7 +496,6 @@ def analyze_smc_pro(symbol, btc_bias, in_kz, is_commodity=False):
 
 
 def is_correlated_blocked(sym, side, is_comm):
-    """Prevents opening 2 crypto trades in the exact same direction (avoids double loss)."""
     if is_comm:
         return False
     for t in open_trades.values():
@@ -633,8 +654,8 @@ def run_bot():
 
     load_state()
     threading.Thread(target=background_yfinance_worker, daemon=True).start()
-    log("RBXAI v6.5 SNIPER Started! (BOS/CHoCH + Correlation Guard + KZ Only)")
-    send_telegram("🎯 <b>RBXAI v6.5 SNIPER Started!</b>\nStrict BOS/CHoCH + Correlation Guard + Kill-Zone Only active.")
+    log("RBXAI v6.5 SNIPER (TURBO) Started! (Pooling + Klines Cache + 8 Workers)")
+    send_telegram("⚡ <b>RBXAI v6.5 SNIPER (TURBO) Started!</b>\nPooling + 1h/15m Cache + 8 Workers active.")
 
     while True:
         loop_start = time.time()
@@ -747,9 +768,9 @@ def run_bot():
                 "win_rate": f"{win_rate}%", "profit_factor": profit_factor,
                 "max_drawdown": f"{round(max_drawdown_pct, 2)}%", "wins": wins_count, "losses": losses_count,
                 "scan_time_sec": scan_time,
-                "last_log": f"[{bot_mode}] v6.5 SNIPER | {scan_time}s | KZ:{'ON' if in_kz else 'OFF'} | BTC:{btc_bias} | Top:{top_coin} {top_pct}%",
+                "last_log": f"[{bot_mode}] v6.5 TURBO | {scan_time}s | KZ:{'ON' if in_kz else 'OFF'} | BTC:{btc_bias} | Top:{top_coin} {top_pct}%",
             })
-            log(f"[{bot_mode}] v6.5 SNIPER ({scan_time}s) KZ:{'ON' if in_kz else 'OFF'} | BTC:{btc_bias} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f}")
+            log(f"[{bot_mode}] v6.5 TURBO ({scan_time}s) KZ:{'ON' if in_kz else 'OFF'} | BTC:{btc_bias} | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f}")
         except Exception as e:
             log(f"Loop error recovered: {e}")
 
@@ -758,7 +779,7 @@ def run_bot():
 
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b"RBXAI v6.5 SNIPER Running!")
+        self.send_response(200); self.end_headers(); self.wfile.write(b"RBXAI v6.5 SNIPER (TURBO) Running!")
     def log_message(self, format, *args): return
 
 
