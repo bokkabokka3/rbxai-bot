@@ -12,10 +12,10 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v7.0 PRO — STRATEGY #4 (1-YEAR WINNER)
+#   RBXAI v7.1 PRO — STRATEGY #4 + MACD TURNING (1-YEAR WINNER)
 #   Assets : SUIUSDT, XRPUSDT, BTCUSDT
-#   Rules  : 1H EMA200 + 5m EMA50/200 + ADX>20 + DeepRSI(35/65) + Candle
-#   Risk   : ATR 3.0 SL | 3R TP | Break-Even @ 1.5R
+#   Rules  : 1H EMA200 + 5m EMA50/200 + ADX>20 + DeepRSI(35/65) + MACD
+#   Risk   : ATR 3.0 SL | 3.5R TP | Break-Even @ 2.0R
 # =====================================================================
 CRYPTO_SYMBOLS = ["SUIUSDT", "XRPUSDT", "BTCUSDT"]
 COMMODITY_SYMBOLS = {}
@@ -34,13 +34,13 @@ MAX_OPEN_TRADES = 2
 CHECK_INTERVAL_SEC = 3
 MAX_WORKERS = 3
 
-# Strategy #4 Parameters
+# Strategy #4 + MACD Turning Parameters
 RSI_BUY = 35.0
 RSI_SELL = 65.0
 MIN_ADX = 20.0
 ATR_MULT = 3.0
-RR_RATIO = 3.0
-BE_TRIGGER_R = 1.5
+RR_RATIO = 3.5
+BE_TRIGGER_R = 2.0
 
 FIREBASE_URL = os.environ.get("FIREBASE_URL", "https://rbxai-crypto-default-rtdb.firebaseio.com")
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -258,6 +258,14 @@ def calc_ema(values, period):
     return out
 
 
+def calc_macd_hist_series(values):
+    e12 = calc_ema(values, 12)
+    e26 = calc_ema(values, 26)
+    macd = [e12[i] - e26[i] for i in range(len(values))]
+    sig = calc_ema(macd, 9)
+    return [macd[i] - sig[i] for i in range(len(values))]
+
+
 def calc_rsi_series(values, period=14):
     rsi = [50.0] * len(values)
     if len(values) < period + 2:
@@ -361,30 +369,35 @@ def analyze_strategy4(symbol):
     rsi_now, rsi_prev = rsi_arr[-1], rsi_arr[-2]
     atr_val = calc_atr_series(h, l, c, 14)[-1]
     adx_val = calc_adx_series(h, l, c, 14)[-1]
+    macd_arr = calc_macd_hist_series(c)
+    mh_now, mh_prev = macd_arr[-1], macd_arr[-2]
 
     op, cl = o[-1], c[-1]
     direction = "LONG" if h1_bull else "SHORT"
 
     # Radar readiness score (for the app UI)
-    radar_pct = 20
+    radar_pct = 15
     tags = [f"1H-{'BULL' if h1_bull else 'BEAR'}"]
     if (h1_bull and ema50 > ema200 and cl > ema200) or ((not h1_bull) and ema50 < ema200 and cl < ema200):
         radar_pct += 25
         tags.append("EMA-OK")
     if adx_val >= MIN_ADX:
-        radar_pct += 20
+        radar_pct += 15
         tags.append(f"ADX:{adx_val:.0f}")
+    if (h1_bull and mh_now > mh_prev) or ((not h1_bull) and mh_now < mh_prev):
+        radar_pct += 10
+        tags.append("MACD-OK")
     if (h1_bull and rsi_now <= 42) or ((not h1_bull) and rsi_now >= 58):
         radar_pct += 15
         tags.append("RSI-ZONE")
 
     action = "HOLD"
     if adx_val >= MIN_ADX and atr_val > 0 and last_signal_ts.get(symbol) != candle_ts:
-        if h1_bull and ema50 > ema200 and cl > ema200 and rsi_prev <= RSI_BUY and rsi_now > RSI_BUY and cl > op:
+        if h1_bull and ema50 > ema200 and cl > ema200 and rsi_prev <= RSI_BUY and rsi_now > RSI_BUY and cl > op and mh_now > mh_prev:
             action = "LONG"
             radar_pct = 95
             tags.append("S4-BUY")
-        elif (not h1_bull) and ema50 < ema200 and cl < ema200 and rsi_prev >= RSI_SELL and rsi_now < RSI_SELL and cl < op:
+        elif (not h1_bull) and ema50 < ema200 and cl < ema200 and rsi_prev >= RSI_SELL and rsi_now < RSI_SELL and cl < op and mh_now < mh_prev:
             action = "SHORT"
             radar_pct = 95
             tags.append("S4-SELL")
@@ -433,7 +446,7 @@ def background_news_worker():
         time.sleep(180)
 
 
-def open_trade(sym, side, entry_price, sl_price, reason="Strategy #4", risk_dist=None):
+def open_trade(sym, side, entry_price, sl_price, reason="Strategy #4 + MACD", risk_dist=None):
     used_slots = {t["slot"] for t in open_trades.values()}
     slot = 1 if 1 not in used_slots else 2
     if risk_dist is None or risk_dist <= 0:
@@ -460,11 +473,11 @@ def open_trade(sym, side, entry_price, sl_price, reason="Strategy #4", risk_dist
         "breakeven_done": False, "trail_done": False, "margin": margin, "qty": qty, "reason": reason,
     }
     save_state()
-    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | SL:${sl_price} | TP:${tp_price} (3R)")
+    log(f"OPEN [{bot_mode}] {side} {sym} @ ${entry_price} | SL:${sl_price} | TP:${tp_price} ({RR_RATIO}R)")
     send_telegram(
-        f"🎯 <b>STRATEGY #4 [{bot_mode}] {side}</b>\n"
-        f"Pair: <b>{sym}</b> ({LEVERAGE}x | Risk:1.5%)\n"
-        f"Setup: <b>{reason}</b>\nEntry: <b>${entry_price}</b>\nTP(3R): <b>${tp_price}</b> | SL: <b>${sl_price}</b>"
+        f"🎯 <b>S4 + MACD [{bot_mode}] {side}</b>\n"
+        f"Pair: <b>{sym}</b> ({LEVERAGE}x | Risk:{RISK_PER_TRADE_PCT*100:.1f}%)\n"
+        f"Setup: <b>{reason}</b>\nEntry: <b>${entry_price}</b>\nTP({RR_RATIO}R): <b>${tp_price}</b> | SL: <b>${sl_price}</b>"
     )
 
 
@@ -523,14 +536,14 @@ def manage_open_trade(sym, info):
     move_pct = (price - entry) / entry if side == "LONG" else (entry - price) / entry
     t["live_pnl"] = round((t.get("margin", 100.0) * t.get("leverage", LEVERAGE) * move_pct) - t.get("est_fee", 0.0), 2)
 
-    # Break-Even trigger at 1.5R
+    # Break-Even trigger at 2.0R
     r_dist = t.get("r_dist", abs(entry - t["sl"]))
     if r_dist > 0 and not t.get("breakeven_done"):
         if (side == "LONG" and price >= entry + r_dist * BE_TRIGGER_R) or (side == "SHORT" and price <= entry - r_dist * BE_TRIGGER_R):
             t["sl"] = entry
             t["breakeven_done"] = True
             save_state()
-            log(f"🔒 [{sym}] Hit 1.5R! SL moved to Break-Even: {entry}")
+            log(f"🔒 [{sym}] Hit {BE_TRIGGER_R}R! SL moved to Break-Even: {entry}")
 
     if side == "LONG":
         if price >= t["tp"]:
@@ -551,8 +564,8 @@ def run_bot():
 
     load_state()
     threading.Thread(target=background_news_worker, daemon=True).start()
-    log("RBXAI v7.0 PRO (Strategy #4: SUI | XRP | BTC) Started!")
-    send_telegram("🚀 <b>RBXAI v7.0 PRO Started!</b>\nStrategy #4 | Assets: SUI, XRP, BTC")
+    log("RBXAI v7.1 PRO (S4 + MACD | 3.5R TP | BE @ 2.0R) Started!")
+    send_telegram("🚀 <b>RBXAI v7.1 PRO Started!</b>\nS4 + MACD Turning | 3.5R TP | BE @ 2.0R\nAssets: SUI, XRP, BTC")
 
     while True:
         loop_start = time.time()
@@ -569,8 +582,10 @@ def run_bot():
                 bot_mode = settings.get("mode", bot_mode)
                 auto_pilot = bool(settings.get("auto_pilot", auto_pilot))
                 if settings.get("leverage"):
-                    try: LEVERAGE = int(settings.get("leverage"))
-                    except Exception: pass
+                    try:
+                        LEVERAGE = int(settings.get("leverage"))
+                    except Exception:
+                        pass
                 if settings.get("panic_close"):
                     for sym in list(open_trades.keys()):
                         close_trade(sym, open_trades[sym]["live_price"], "PANIC CLOSE")
@@ -653,7 +668,7 @@ def run_bot():
             win_rate = round((wins_count / total_trades) * 100, 1) if total_trades > 0 else 0.0
             profit_factor = round(gross_profit_sum / gross_loss_sum, 2) if gross_loss_sum > 0 else round(gross_profit_sum, 2)
 
-            active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else ("CONSEC LOSS REST" if paused_consec else "SCANNING S4 (SUI/XRP/BTC)..."))
+            active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else ("CONSEC LOSS REST" if paused_consec else "SCANNING S4+MACD (SUI/XRP/BTC)..."))
             scan_time = round(time.time() - loop_start, 2)
 
             firebase_patch("rbxai_bot/stats", {
@@ -662,9 +677,9 @@ def run_bot():
                 "win_rate": f"{win_rate}%", "profit_factor": profit_factor,
                 "max_drawdown": f"{round(max_drawdown_pct, 2)}%", "wins": wins_count, "losses": losses_count,
                 "scan_time_sec": scan_time,
-                "last_log": f"[{bot_mode}] v7.0 S4 | {scan_time}s | Top:{top_coin} {top_pct}%",
+                "last_log": f"[{bot_mode}] v7.1 S4+MACD | {scan_time}s | Top:{top_coin} {top_pct}%",
             })
-            log(f"[{bot_mode}] v7.0 S4 ({scan_time}s) | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f}")
+            log(f"[{bot_mode}] v7.1 S4+MACD ({scan_time}s) | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f}")
         except Exception as e:
             log(f"Loop error recovered: {e}")
 
@@ -675,7 +690,8 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v7.0 PRO (Strategy #4) Running!")
+        self.wfile.write(b"RBXAI v7.1 PRO (S4 + MACD | 3.5R | BE @ 2.0R) Running!")
+
     def log_message(self, format, *args):
         return
 
