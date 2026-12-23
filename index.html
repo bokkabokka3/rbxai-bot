@@ -344,6 +344,11 @@
       </div>
     </div>
   </div>
+  <script>
+    window.onerror = function(msg, url, line) {
+      alert("JS Error: " + msg + " (Line: " + line + ")");
+    };
+  </script>
 
   <script>
     const FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com";
