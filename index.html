@@ -344,11 +344,6 @@
       </div>
     </div>
   </div>
-  <script>
-    window.onerror = function(msg, url, line) {
-      alert("JS Error: " + msg + " (Line: " + line + ")");
-    };
-  </script>
 
   <script>
     const FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com";
@@ -475,10 +470,10 @@
       asian.className = `text-xs font-bold mt-0.5 ${asianOpen ? "text-emerald-400" : "text-gray-500"}`;
 
       london.textContent = lonKZ ? "🔥 KILL-ZONE" : (londonOpen ? "OPEN" : "CLOSED");
-      london.className = `text-xs font-bold mt-0.5 ${lonKZ ? "text-amber-400" : (londonOpen ? "text-emerald-400" : "text-gray-500"}`;
+      london.className = `text-xs font-bold mt-0.5 ${lonKZ ? "text-amber-400" : (londonOpen ? "text-emerald-400" : "text-gray-500")}`;
 
       ny.textContent = nyKZ ? "🔥 KILL-ZONE" : (nyOpen ? "OPEN" : "CLOSED");
-      ny.className = `text-xs font-bold mt-0.5 ${nyKZ ? "text-amber-400" : (nyOpen ? "text-emerald-400" : "text-gray-500"}`;
+      ny.className = `text-xs font-bold mt-0.5 ${nyKZ ? "text-amber-400" : (nyOpen ? "text-emerald-400" : "text-gray-500")}`;
     }
 
     function initChart() {
