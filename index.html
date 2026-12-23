@@ -52,8 +52,8 @@
 
   <main class="max-w-lg mx-auto px-3.5 pt-4 space-y-4">
 
-    <!-- TOAST / STATUS BANNER -->
-    <div id="statusToast" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"></div>
+    <!-- TOAST / STATUS BANNER (FIXED TOP POPUP) -->
+    <div id="statusToast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md rounded-xl px-3.5 py-2.5 text-xs font-bold text-center shadow-2xl bg-emerald-600/95 text-white border border-emerald-400"></div>
 
     <!-- LIVE OPEN POSITIONS -->
     <section class="card p-4 space-y-3">
@@ -371,8 +371,8 @@
       const el = document.getElementById("statusToast");
       el.textContent = msg;
       el.className = isError
-        ? "rounded-xl px-3.5 py-2.5 text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30"
-        : "rounded-xl px-3.5 py-2.5 text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+        ? "fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md rounded-xl px-3.5 py-2.5 text-xs font-bold text-center shadow-2xl bg-rose-600/95 text-white border border-rose-400"
+        : "fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md rounded-xl px-3.5 py-2.5 text-xs font-bold text-center shadow-2xl bg-emerald-600/95 text-white border border-emerald-400";
       setTimeout(() => el.classList.add("hidden"), 3000);
     }
 
@@ -771,7 +771,7 @@
           document.getElementById("lastLogText").textContent = stats.last_log || "Running...";
           renderPositions(stats.active_trades || []);
 
-          // Used Margin & Available Margin calculation (50%-50% default per active slot)
+          // Used Margin & Available Margin calculation
           const balNum = parseFloat(String(stats.balance || "1000").replace(/[^0-9.-]/g, "")) || 1000;
           const tradesArr = Array.isArray(stats.active_trades) ? stats.active_trades : [];
           let usedMargin = 0;
