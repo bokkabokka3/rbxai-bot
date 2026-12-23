@@ -51,7 +51,7 @@ ST_PERIOD = 10
 ST_MULT = 3.0
 
 # Engine 3 Parameters (5-Engine SMC + ICT V2 — conservative)
-E3_RISK_PCT = 0.0025         # 0.25% risk per trade
+E3_RISK_PCT = 0.010        # 1.0% risk per trade
 E3_RR_RATIO = 2.5            # 1:2.5 Risk-Reward
 E3_BE_TRIGGER_R = 1.5        # Move SL to Break-Even at +1.5R
 
