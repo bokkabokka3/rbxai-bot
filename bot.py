@@ -11,28 +11,34 @@ from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 # =====================================================================
-#   RBXAI v8.0 PRO — DUAL-ENGINE ARCHITECTURE
+#   RBXAI v8.2 PRO — 3-ENGINE + 50/50 ALLOCATION + SMART TIME-STOP SWAP
 #   Engine 1 (5m S4+MACD | 3.5R TP | BE@2.0R): SUIUSDT, XRPUSDT
 #   Engine 2 (4H EMA200 + 30m SuperTrend): BTCUSDT, ETHUSDT, SOLUSDT, PAXGUSDT
+#   Engine 3 (SMC+ICT V2 | 0.25% Risk | 2.5R TP | BE@1.5R): BTCUSDT, ETHUSDT
 # =====================================================================
 ENGINE1_SYMBOLS = ["SUIUSDT", "XRPUSDT"]
 ENGINE2_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "PAXGUSDT"]  # PAXG = Gold
-ALL_SYMBOLS = ENGINE1_SYMBOLS + ENGINE2_SYMBOLS
+ENGINE3_SYMBOLS = ["BTCUSDT", "ETHUSDT"]  # Additional 5-Engine SMC+ICT V2
+ALL_SYMBOLS = list(dict.fromkeys(ENGINE1_SYMBOLS + ENGINE2_SYMBOLS))  # Unique pairs
 
 START_EQUITY = 1000.0
 LEVERAGE = 5
-RISK_PER_TRADE_PCT = 0.010   # 1.0% risk per trade
-MAX_MARGIN_PCT = 0.50
+RISK_PER_TRADE_PCT = 0.010   # 1.0% risk per trade (E1 & E2 — untouched)
+MAX_MARGIN_PCT = 0.48        # ~50% per trade (48% + 48% = 96%, 4% fee buffer)
 FEE_RATE_PER_SIDE = 0.0005
 DAILY_MAX_LOSS_PCT = 0.03
-COOLDOWN_SECONDS = 1800
+COOLDOWN_SECONDS = 1800      # 30 minutes re-entry cooldown per pair
 CONSEC_LOSS_LIMIT = 2
 CONSEC_LOSS_PAUSE_SEC = 7200
-MAX_OPEN_TRADES = 2
+MAX_OPEN_TRADES = 2          # 2 active trades (~50% + ~50%); 3rd 95%+ swaps stale trade
 CHECK_INTERVAL_SEC = 5
 MAX_WORKERS = 4
 
-# Engine 1 Parameters (S4 + MACD Turning)
+# Smart Time-Stop Swap Parameters
+STALE_LOSS_SEC = 3600        # 60 mins stuck in -1.0% to -0.3%
+STALE_BE_SEC = 5400          # 90 mins stuck in -0.25% to +0.25% (Break-Even)
+
+# Engine 1 Parameters (S4 + MACD Turning — untouched)
 RSI_BUY = 35.0
 RSI_SELL = 65.0
 MIN_ADX = 20.0
@@ -40,9 +46,14 @@ ATR_MULT = 3.0
 RR_RATIO = 3.5
 BE_TRIGGER_R = 2.0
 
-# Engine 2 Parameters (4H EMA200 + 30m SuperTrend)
+# Engine 2 Parameters (4H EMA200 + 30m SuperTrend — untouched)
 ST_PERIOD = 10
 ST_MULT = 3.0
+
+# Engine 3 Parameters (5-Engine SMC + ICT V2 — conservative)
+E3_RISK_PCT = 0.0025         # 0.25% risk per trade
+E3_RR_RATIO = 2.5            # 1:2.5 Risk-Reward
+E3_BE_TRIGGER_R = 1.5        # Move SL to Break-Even at +1.5R
 
 FIREBASE_URL = os.environ.get("FIREBASE_URL", "https://rbxai-crypto-default-rtdb.firebaseio.com")
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -208,7 +219,7 @@ def place_coindcx_order(symbol, side, quantity, leverage):
 
 def get_klines(symbol, interval="5m", limit=250):
     now = time.time()
-    ttl = 900 if interval == "4h" else (300 if interval == "1h" else (60 if interval == "30m" else 0))
+    ttl = 900 if interval == "4h" else (300 if interval == "1h" else (60 if interval == "30m" else (30 if interval == "15m" else 0)))
     if ttl > 0:
         with klines_lock:
             cached = KLINES_CACHE.get((symbol, interval))
@@ -356,6 +367,9 @@ def fmt_price(p):
     return round(p, 4)
 
 
+# =====================================================================
+#  ENGINE 1: S4 + MACD TURNING (UNTOUCHED ORIGINAL LOGIC)
+# =====================================================================
 def analyze_engine1(symbol):
     k1h = get_klines(symbol, "1h", 250)
     k5 = get_klines(symbol, "5m", 250)
@@ -402,7 +416,7 @@ def analyze_engine1(symbol):
         tags.append("RSI-ZONE")
 
     action = "HOLD"
-    if adx_val >= MIN_ADX and atr_val > 0 and last_signal_ts.get(symbol) != candle_ts:
+    if adx_val >= MIN_ADX and atr_val > 0 and last_signal_ts.get(f"E1_{symbol}") != candle_ts:
         if h1_bull and ema50 > ema200 and cl > ema200 and rsi_prev <= RSI_BUY and rsi_now > RSI_BUY and cl > op and mh_now > mh_prev:
             action = "LONG"
             radar_pct = 95
@@ -423,6 +437,9 @@ def analyze_engine1(symbol):
     }
 
 
+# =====================================================================
+#  ENGINE 2: 4H EMA200 + 30m SUPERTREND (UNTOUCHED ORIGINAL LOGIC)
+# =====================================================================
 def analyze_engine2(symbol):
     k4h = get_klines(symbol, "4h", 250)
     k30 = get_klines(symbol, "30m", 150)
@@ -450,7 +467,7 @@ def analyze_engine2(symbol):
         radar_pct += 15
 
     action = "HOLD"
-    if atr_val > 0 and last_signal_ts.get(symbol) != candle_ts:
+    if atr_val > 0 and last_signal_ts.get(f"E2_{symbol}") != candle_ts:
         if st_prev == -1 and st_now == 1 and h4_bull:
             action = "LONG"
             radar_pct = 95
@@ -470,44 +487,171 @@ def analyze_engine2(symbol):
     }
 
 
+# =====================================================================
+#  ENGINE 3: 5-ENGINE SMC + ICT V2 (ADDITIONAL — BTCUSDT, ETHUSDT)
+# =====================================================================
+def analyze_engine3_smc(symbol):
+    k1h = get_klines(symbol, "1h", 220)
+    k15 = get_klines(symbol, "15m", 60)
+    k5 = get_klines(symbol, "5m", 30)
+    if len(k1h) < 205 or len(k15) < 35 or len(k5) < 10:
+        return None
+
+    live_price = float(k5[-1][4])
+    k5_closed = k5[:-1]
+    candle_ts = int(k5_closed[-1][0])
+
+    # Engine 1 (Market Structure Direction + ADX)
+    h1_h = [float(x[2]) for x in k1h[:-1]]
+    h1_l = [float(x[3]) for x in k1h[:-1]]
+    h1_c = [float(x[4]) for x in k1h[:-1]]
+    ema50 = calc_ema(h1_c, 50)[-1]
+    ema200 = calc_ema(h1_c, 200)[-1]
+    adx1h = calc_adx_series(h1_h, h1_l, h1_c, 14)[-1]
+
+    trend = "WAIT"
+    if adx1h >= 20.0:
+        if h1_c[-1] > ema50 > ema200:
+            trend = "BULL"
+        elif h1_c[-1] < ema50 < ema200:
+            trend = "BEAR"
+
+    # Killzone Filter (London + NY: 07:00 - 20:00 UTC)
+    hr = datetime.now(timezone.utc).hour
+    in_kz = (7 <= hr <= 20)
+
+    # Engine 2 & 3 (15m Liquidity Sweep + Mandatory True FVG)
+    m15_o = [float(x[1]) for x in k15[:-1]]
+    m15_h = [float(x[2]) for x in k15[:-1]]
+    m15_l = [float(x[3]) for x in k15[:-1]]
+    m15_c = [float(x[4]) for x in k15[:-1]]
+    prev_high = max(m15_h[-27:-3])
+    prev_low = min(m15_l[-27:-3])
+
+    h1, h2, h3 = m15_h[-3], m15_h[-2], m15_h[-1]
+    l1, l2, l3 = m15_l[-3], m15_l[-2], m15_l[-1]
+    c3, o3 = m15_c[-1], m15_o[-1]
+
+    bull_sweep = min(l1, l2, l3) < prev_low and c3 > prev_low and c3 > o3
+    bull_fvg = l3 > h1
+    bear_sweep = max(h1, h2, h3) > prev_high and c3 < prev_high and c3 < o3
+    bear_fvg = h3 < l1
+
+    # Engine 4 (5m Strong Confirmation Candle)
+    o5, c5 = float(k5_closed[-1][1]), float(k5_closed[-1][4])
+    po5, pc5 = float(k5_closed[-2][1]), float(k5_closed[-2][4])
+    bull_confirm = c5 > o5 and c5 > max(po5, pc5)
+    bear_confirm = c5 < o5 and c5 < min(po5, pc5)
+
+    radar_pct = 20
+    if in_kz: radar_pct += 15
+    if trend != "WAIT": radar_pct += 20
+    if (trend == "BULL" and bull_sweep) or (trend == "BEAR" and bear_sweep): radar_pct += 15
+    if (trend == "BULL" and bull_fvg) or (trend == "BEAR" and bear_fvg): radar_pct += 15
+
+    action = "HOLD"
+    sl_long = live_price * 0.99
+    sl_short = live_price * 1.01
+    risk_dist = live_price * 0.01
+    status = f"[E3:SMC] KZ:{'ON' if in_kz else 'OFF'} ADX:{adx1h:.0f}"
+
+    if in_kz and last_signal_ts.get(f"E3_{symbol}") != candle_ts:
+        if trend == "BULL" and bull_sweep and bull_fvg and bull_confirm:
+            cand_sl = min(l1, l2, l3) * 0.999
+            cand_rd = live_price - cand_sl
+            if live_price * 0.002 < cand_rd < live_price * 0.035:
+                action, sl_long, risk_dist, radar_pct = "LONG", cand_sl, cand_rd, 95
+                status = "[E3:SMC] LONG SWEEP+FVG!"
+        elif trend == "BEAR" and bear_sweep and bear_fvg and bear_confirm:
+            cand_sl = max(h1, h2, h3) * 1.001
+            cand_rd = cand_sl - live_price
+            if live_price * 0.002 < cand_rd < live_price * 0.035:
+                action, sl_short, risk_dist, radar_pct = "SHORT", cand_sl, cand_rd, 95
+                status = "[E3:SMC] SHORT SWEEP+FVG!"
+
+    direction = action if action in ("LONG", "SHORT") else ("LONG" if trend == "BULL" else ("SHORT" if trend == "BEAR" else "WAIT"))
+    return {
+        "symbol": symbol, "engine": "E3", "action": action, "direction": direction,
+        "price": fmt_price(live_price), "radar_pct": min(99, radar_pct), "status": status,
+        "sl_long": fmt_price(sl_long), "sl_short": fmt_price(sl_short),
+        "risk_dist": risk_dist, "candle_ts": candle_ts, "st_dir": 0,
+    }
+
+
 def analyze_symbol(symbol):
     if symbol in ENGINE1_SYMBOLS:
         return analyze_engine1(symbol)
     return analyze_engine2(symbol)
 
 
-def open_trade(sym, side, entry_price, sl_price, reason, risk_dist, engine="E1"):
+def find_stale_trade_to_swap(now_ts):
+    """Returns (symbol, reason) of a stuck/stale trade eligible for swap, or (None, None)."""
+    for sym, t in open_trades.items():
+        age_sec = now_ts - t.get("open_ts", now_ts)
+        entry = t["entry"]
+        live = t["live_price"]
+        move_pct = ((live - entry) / entry * 100.0) if t["side"] == "LONG" else ((entry - live) / entry * 100.0)
+
+        # Rule 1: Stuck in minor loss (-1.0% to -0.3%) for > 60 mins
+        if age_sec >= STALE_LOSS_SEC and (-1.0 <= move_pct <= -0.3):
+            return sym, f"TIME-STOP SWAP ({move_pct:.2f}% / {int(age_sec/60)}m)"
+        # Rule 2: Stuck at Break-Even (-0.25% to +0.25%) for > 90 mins
+        if age_sec >= STALE_BE_SEC and (-0.25 <= move_pct <= 0.25):
+            return sym, f"BE-TIME SWAP ({move_pct:.2f}% / {int(age_sec/60)}m)"
+    return None, None
+
+
+def open_trade(sym, side, entry_price, sl_price, reason, risk_dist, engine="E1", custom_cap_pct=None, custom_tp=None):
     used_slots = {t["slot"] for t in open_trades.values()}
-    slot = 1 if 1 not in used_slots else 2
+    slot = next((s for s in (1, 2) if s not in used_slots), 1)
+
     if risk_dist is None or risk_dist <= 0:
         risk_dist = abs(entry_price - sl_price)
     if risk_dist <= entry_price * 0.002:
         risk_dist = entry_price * 0.005
         sl_price = fmt_price(entry_price - risk_dist if side == "LONG" else entry_price + risk_dist)
 
-    tp_price = fmt_price(entry_price + risk_dist * RR_RATIO if side == "LONG" else entry_price - risk_dist * RR_RATIO) if engine == "E1" else 0.0
-    risk_usd = equity * RISK_PER_TRADE_PCT
-    stop_pct = risk_dist / entry_price
-    notional = min(risk_usd / max(stop_pct, 0.002), equity * MAX_MARGIN_PCT * LEVERAGE)
-    margin = round(notional / LEVERAGE, 2)
+    if custom_cap_pct is not None:
+        tp_price = fmt_price(custom_tp) if custom_tp is not None else 0.0
+        margin = round(equity * custom_cap_pct, 2)
+        notional = margin * LEVERAGE
+        trade_lev = LEVERAGE
+    elif engine == "E3":
+        # Engine 3 (SMC+ICT V2): 0.25% Risk, 1:2.5 RR, Leverage OFF (1x cap), max 48% margin
+        tp_price = fmt_price(entry_price + risk_dist * E3_RR_RATIO if side == "LONG" else entry_price - risk_dist * E3_RR_RATIO)
+        risk_usd = equity * E3_RISK_PCT
+        stop_pct = risk_dist / entry_price
+        notional = min(risk_usd / max(stop_pct, 0.002), equity * MAX_MARGIN_PCT)
+        margin = round(notional, 2)
+        trade_lev = 1
+    else:
+        # Engine 1 & Engine 2: Original sizing with 48% (~50%) margin cap
+        tp_price = fmt_price(entry_price + risk_dist * RR_RATIO if side == "LONG" else entry_price - risk_dist * RR_RATIO) if engine == "E1" else 0.0
+        risk_usd = equity * RISK_PER_TRADE_PCT
+        stop_pct = risk_dist / entry_price
+        notional = min(risk_usd / max(stop_pct, 0.002), equity * MAX_MARGIN_PCT * LEVERAGE)
+        margin = round(notional / LEVERAGE, 2)
+        trade_lev = LEVERAGE
+
     qty = round(notional / entry_price, 4)
     est_fee = round(notional * FEE_RATE_PER_SIDE * 2, 2)
 
     if bot_mode == "LIVE":
-        place_coindcx_order(sym, side, qty, LEVERAGE)
+        place_coindcx_order(sym, side, qty, trade_lev)
 
     open_trades[sym] = {
-        "slot": slot, "symbol": sym, "engine": engine, "side": side, "leverage": LEVERAGE,
+        "slot": slot, "symbol": sym, "engine": engine, "side": side, "leverage": trade_lev,
         "entry": entry_price, "live_price": entry_price, "tp": tp_price, "sl": sl_price,
         "r_dist": risk_dist, "live_pnl": round(-est_fee, 2), "est_fee": est_fee,
         "breakeven_done": False, "margin": margin, "qty": qty, "reason": reason,
+        "open_ts": time.time(),
     }
     save_state()
-    tp_txt = f"TP({RR_RATIO}R): <b>${tp_price}</b>" if engine == "E1" else "Exit: <b>SuperTrend Flip</b>"
-    log(f"OPEN [{engine}] {side} {sym} @ ${entry_price} | SL:${sl_price}")
+    tp_txt = f"TP: <b>${tp_price}</b>" if tp_price > 0 else "Exit: <b>SuperTrend Flip</b>"
+    log(f"OPEN [{engine}] {side} {sym} @ ${entry_price} | Margin:${margin} | SL:${sl_price} | Lev:{trade_lev}x")
     send_telegram(
-        f"🎯 <b>RBXAI v8.0 [{engine}] {side}</b>\n"
-        f"Pair: <b>{sym}</b> ({LEVERAGE}x | Risk:{RISK_PER_TRADE_PCT*100:.1f}%)\n"
+        f"🎯 <b>RBXAI v8.2 [{engine}] {side}</b>\n"
+        f"Pair: <b>{sym}</b> ({trade_lev}x | Margin:${margin})\n"
         f"Setup: <b>{reason}</b>\nEntry: <b>${entry_price}</b>\n{tp_txt} | SL: <b>${sl_price}</b>"
     )
 
@@ -525,6 +669,8 @@ def close_trade(sym, exit_price, reason):
 
     net_pnl = round(t["live_pnl"], 2)
     equity = round(equity + net_pnl, 2)
+    cooldown_until[sym] = time.time() + COOLDOWN_SECONDS  # 30m re-entry cooldown on all closes
+
     if net_pnl >= 0:
         wins_count += 1
         gross_profit_sum += net_pnl
@@ -534,7 +680,6 @@ def close_trade(sym, exit_price, reason):
         gross_loss_sum += abs(net_pnl)
         if reason in ("SL HIT", "ST FLIP"):
             consecutive_losses += 1
-            cooldown_until[sym] = time.time() + COOLDOWN_SECONDS
             if consecutive_losses >= CONSEC_LOSS_LIMIT:
                 pause_until_ts = time.time() + CONSEC_LOSS_PAUSE_SEC
                 consecutive_losses = 0
@@ -575,14 +720,15 @@ def manage_open_trade(sym, info):
             close_trade(sym, price, "ST FLIP")
         return
 
-    # Engine 1: Break-Even trigger at 2.0R + Fixed TP/SL
+    # Break-Even trigger: E3 uses 1.5R, E1 uses original 2.0R
+    be_r = E3_BE_TRIGGER_R if engine == "E3" else BE_TRIGGER_R
     r_dist = t.get("r_dist", abs(entry - t["sl"]))
     if r_dist > 0 and not t.get("breakeven_done"):
-        if (side == "LONG" and price >= entry + r_dist * BE_TRIGGER_R) or (side == "SHORT" and price <= entry - r_dist * BE_TRIGGER_R):
+        if (side == "LONG" and price >= entry + r_dist * be_r) or (side == "SHORT" and price <= entry - r_dist * be_r):
             t["sl"] = entry
             t["breakeven_done"] = True
             save_state()
-            log(f"🔒 [{sym}] Hit {BE_TRIGGER_R}R! SL moved to Break-Even: {entry}")
+            log(f"🔒 [{sym}] Hit {be_r}R! SL moved to Break-Even: {entry}")
 
     if side == "LONG":
         if t["tp"] > 0 and price >= t["tp"]:
@@ -602,8 +748,8 @@ def run_bot():
     global wins_count, losses_count, gross_profit_sum, gross_loss_sum, peak_equity, max_drawdown_pct
 
     load_state()
-    log("RBXAI v8.0 PRO (Dual-Engine: E1 S4+MACD | E2 4H+30m SuperTrend) Started!")
-    send_telegram("🚀 <b>RBXAI v8.0 PRO Started!</b>\nE1: SUI, XRP (S4+MACD)\nE2: BTC, ETH, SOL, PAXG (4H+30m ST)")
+    log("RBXAI v8.2 PRO (E1 S4+MACD | E2 SuperTrend | E3 SMC+ICT V2 | 50/50 Swap) Started!")
+    send_telegram("🚀 <b>RBXAI v8.2 PRO Started!</b>\nE1: SUI, XRP\nE2: BTC, ETH, SOL, PAXG\nE3 (SMC+ICT V2): BTC, ETH\nMax 2 Trades (~50%/50%) | Smart Time-Stop Swap")
 
     while True:
         loop_start = time.time()
@@ -644,14 +790,27 @@ def run_bot():
 
             get_crypto_24h_changes_bulk()
 
+            # Manual Popup Orders (supports cap_pct, sl_pct, tp_pct)
             manual = firebase_get("rbxai_bot/manual_order")
             if isinstance(manual, dict) and manual.get("status") == "PENDING":
                 msym = manual.get("symbol", "BTCUSDT")
+                if msym == "GOLD":
+                    msym = "PAXGUSDT"
                 mside = manual.get("side", "LONG")
                 if msym not in open_trades and len(open_trades) < MAX_OPEN_TRADES:
                     minfo = analyze_symbol(msym)
                     if minfo:
-                        open_trade(msym, mside, minfo["price"], minfo["sl_long"] if mside == "LONG" else minfo["sl_short"], "Manual Order", minfo["risk_dist"], minfo["engine"])
+                        if "cap_pct" in manual:
+                            cp = float(manual.get("cap_pct", 50.0)) / 100.0
+                            sp = float(manual.get("sl_pct", 1.5)) / 100.0
+                            tp_r = float(manual.get("tp_pct", 3.5)) / 100.0
+                            ep = minfo["price"]
+                            rd = ep * sp
+                            sl_p = fmt_price(ep - rd if mside == "LONG" else ep + rd)
+                            tp_p = fmt_price(ep * (1 + tp_r) if mside == "LONG" else ep * (1 - tp_r))
+                            open_trade(msym, mside, ep, sl_p, f"Manual ({int(cp*100)}% Cap)", rd, "MANUAL", custom_cap_pct=cp, custom_tp=tp_p)
+                        else:
+                            open_trade(msym, mside, minfo["price"], minfo["sl_long"] if mside == "LONG" else minfo["sl_short"], "Manual Order", minfo["risk_dist"], minfo["engine"])
                 firebase_patch("rbxai_bot/manual_order", {"status": "DONE"})
 
             paused_daily = (daily_start_equity - equity) / max(daily_start_equity, 1.0) >= DAILY_MAX_LOSS_PCT
@@ -659,19 +818,26 @@ def run_bot():
             radar_dict = {}
             top_coin, top_pct = "SUI", 0
 
-            results = []
+            # 1. Scan Original E1 + E2 + Additional E3 SMC+ICT
+            e12_results = {}
+            e3_results = {}
             with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-                futures = [executor.submit(analyze_symbol, sym) for sym in ALL_SYMBOLS]
-                for fut in as_completed(futures):
+                f_e12 = {executor.submit(analyze_symbol, sym): sym for sym in ALL_SYMBOLS}
+                f_e3 = {executor.submit(analyze_engine3_smc, sym): sym for sym in ENGINE3_SYMBOLS}
+                for fut in as_completed(f_e12):
                     res = fut.result()
                     if res:
-                        results.append(res)
+                        e12_results[res["symbol"]] = res
+                for fut in as_completed(f_e3):
+                    res = fut.result()
+                    if res:
+                        e3_results[res["symbol"]] = res
 
             with cache_lock:
                 chg_snap = dict(CHANGE_CACHE)
 
-            for info in results:
-                sym = info["symbol"]
+            # 2. Build Radar Payload (Original pairs + E3 SMC cards)
+            for sym, info in e12_results.items():
                 chg = chg_snap.get(sym, 0.0)
                 radar_dict[sym] = {
                     "pct": info["radar_pct"], "status": info["status"], "price": info["price"],
@@ -682,16 +848,51 @@ def run_bot():
                     top_pct = info["radar_pct"]
                     top_coin = sym.replace("USDT", "")
 
-                if sym in open_trades:
-                    manage_open_trade(sym, info)
-                elif (
-                    not paused_daily and not paused_consec and bot_status == "ACTIVE" and auto_pilot
-                    and len(open_trades) < MAX_OPEN_TRADES and time.time() >= cooldown_until.get(sym, 0)
-                ):
-                    if info["action"] in ("LONG", "SHORT"):
-                        last_signal_ts[sym] = info["candle_ts"]
-                        sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
-                        open_trade(sym, info["action"], info["price"], sl, info["status"], info["risk_dist"], info["engine"])
+            for sym, info in e3_results.items():
+                chg = chg_snap.get(sym, 0.0)
+                radar_dict[f"{sym}_SMC"] = {
+                    "pct": info["radar_pct"], "status": info["status"], "price": info["price"],
+                    "dir": info["direction"], "type": "CRYPTO",
+                    "engine": "E3", "change_pct": chg,
+                }
+
+            # 3. Manage Active Open Trades (SL / TP / BE / ST Flip)
+            for sym in list(open_trades.keys()):
+                if sym in e12_results:
+                    manage_open_trade(sym, e12_results[sym])
+
+            # 4. Auto-Pilot Entries — Priority: E3 (SMC+ICT) -> E1 (S4+MACD) -> E2 (SuperTrend)
+            if not paused_daily and not paused_consec and bot_status == "ACTIVE" and auto_pilot:
+                now_ts = time.time()
+                candidates = []
+                for sym in ENGINE3_SYMBOLS:
+                    if sym in e3_results: candidates.append(e3_results[sym])
+                for sym in ENGINE1_SYMBOLS:
+                    if sym in e12_results: candidates.append(e12_results[sym])
+                for sym in ENGINE2_SYMBOLS:
+                    if sym in e12_results: candidates.append(e12_results[sym])
+
+                for info in candidates:
+                    sym = info["symbol"]
+                    eng = info["engine"]
+                    if info["radar_pct"] < 95 or info["action"] not in ("LONG", "SHORT"):
+                        continue
+                    if sym in open_trades:
+                        continue  # RULE: No duplicate pair across ANY engine
+                    if now_ts < cooldown_until.get(sym, 0):
+                        continue  # RULE: 30m re-entry cooldown
+
+                    # RULE: Max 2 trades (~50% + ~50%); only swap if a trade is STALE/DEAD
+                    if len(open_trades) >= MAX_OPEN_TRADES:
+                        stale_sym, swap_reason = find_stale_trade_to_swap(now_ts)
+                        if stale_sym:
+                            close_trade(stale_sym, open_trades[stale_sym]["live_price"], swap_reason)
+                        else:
+                            continue
+
+                    last_signal_ts[f"{eng}_{sym}"] = info["candle_ts"]
+                    sl = info["sl_long"] if info["action"] == "LONG" else info["sl_short"]
+                    open_trade(sym, info["action"], info["price"], sl, info["status"], info["risk_dist"], eng)
 
             open_pnl = sum(t["live_pnl"] for t in open_trades.values())
             live_equity = round(equity + open_pnl, 2)
@@ -701,7 +902,7 @@ def run_bot():
             win_rate = round((wins_count / total_trades) * 100, 1) if total_trades > 0 else 0.0
             profit_factor = round(gross_profit_sum / gross_loss_sum, 2) if gross_loss_sum > 0 else round(gross_profit_sum, 2)
 
-            active_text = f"{len(open_trades)} / 2 ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else ("CONSEC LOSS REST" if paused_consec else "SCANNING v8.0 (E1+E2)..."))
+            active_text = f"{len(open_trades)} / {MAX_OPEN_TRADES} ACTIVE" if open_trades else ("DAILY LOSS PAUSE" if paused_daily else ("CONSEC LOSS REST" if paused_consec else "SCANNING v8.2 (E1+E2+E3)..."))
             scan_time = round(time.time() - loop_start, 2)
 
             firebase_patch("rbxai_bot/stats", {
@@ -710,9 +911,9 @@ def run_bot():
                 "win_rate": f"{win_rate}%", "profit_factor": profit_factor,
                 "max_drawdown": f"{round(max_drawdown_pct, 2)}%", "wins": wins_count, "losses": losses_count,
                 "scan_time_sec": scan_time,
-                "last_log": f"[{bot_mode}] v8.0 E1+E2 | {scan_time}s | Top:{top_coin} {top_pct}%",
+                "last_log": f"[{bot_mode}] v8.2 E1+E2+E3 | {scan_time}s | Top:{top_coin} {top_pct}%",
             })
-            log(f"[{bot_mode}] v8.0 ({scan_time}s) | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/2 | Bal:${live_equity:.2f}")
+            log(f"[{bot_mode}] v8.2 ({scan_time}s) | Top:{top_coin} {top_pct}% | Open:{len(open_trades)}/{MAX_OPEN_TRADES} | Bal:${live_equity:.2f}")
         except Exception as e:
             log(f"Loop error recovered: {e}")
 
@@ -723,7 +924,7 @@ class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"RBXAI v8.0 PRO (Dual-Engine: E1 S4+MACD | E2 4H+30m ST) Running!")
+        self.wfile.write(b"RBXAI v8.2 PRO (E1 S4+MACD | E2 4H+30m ST | E3 SMC+ICT V2) Running!")
 
     def log_message(self, format, *args):
         return
