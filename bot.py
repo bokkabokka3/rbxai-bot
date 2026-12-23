@@ -29,14 +29,30 @@ RR_RATIO = 5.0               # 0.5% risk * 5 = 2.5% target
 BE_TRIGGER_R = 2.0           # Move SL to Entry at +2R
 
 SESSION = requests.Session()
+RADAR_DATA = {}
 
 
 # ==================== RENDER PORT HANDLER ====================
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"RBXAI v9.3 Live")
+        if self.path == "/status":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            state = load_state()
+            payload = {
+                "version": "9.3",
+                "equity": round(state["equity"], 2),
+                "open_positions": state["positions"],
+                "stats": state["stats"],
+                "radar": RADAR_DATA,
+            }
+            self.wfile.write(json.dumps(payload).encode("utf-8"))
+        else:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"RBXAI v9.3 Live - Radar Active")
 
     def log_message(self, format, *args):
         return
@@ -248,14 +264,14 @@ def check_symbol(sym, state):
     elif c4[-2] < ema4h[-2] and st4h[-2] == -1:
         bias = "BEAR"
     else:
-        return
+        bias = "NEUTRAL"
 
     # 1H ADX Momentum Filter
     h1 = [float(x[2]) for x in k1h]
     l1 = [float(x[3]) for x in k1h]
     c1 = [float(x[4]) for x in k1h]
-    if calc_adx(h1, l1, c1, 14)[-2] < MIN_ADX_1H:
-        return
+    adx_val = calc_adx(h1, l1, c1, 14)[-2]
+    adx_ok = adx_val >= MIN_ADX_1H
 
     # 15m SMC (Liquidity Sweep OR FVG)
     o15 = [float(x[1]) for x in k15]
@@ -270,6 +286,7 @@ def check_symbol(sym, state):
 
     bull_poi = (min(ll1, ll2, ll3) < prev_low and cc3 > prev_low and cc3 > oo3) or (ll3 > hh1)
     bear_poi = (max(hh1, hh2, hh3) > prev_high and cc3 < prev_high and cc3 < oo3) or (hh3 < ll1)
+    smc_ok = (bias == "BULL" and bull_poi) or (bias == "BEAR" and bear_poi)
 
     # 5m SuperTrend + Strong Close + MACD Histogram Momentum
     o5 = [float(x[1]) for x in k5]
@@ -281,6 +298,27 @@ def check_symbol(sym, state):
 
     st5_bull = (st5[-2] == 1) and (c5[-2] > o5[-2] and c5[-2] > h5[-3]) and (mh5[-2] > mh5[-3])
     st5_bear = (st5[-2] == -1) and (c5[-2] < o5[-2] and c5[-2] < l5[-3]) and (mh5[-2] < mh5[-3])
+    ltf_ok = (bias == "BULL" and st5_bull) or (bias == "BEAR" and st5_bear)
+
+    # Update live v9.3 Radar (4/4 Exact Match Required)
+    checks = [bias != "NEUTRAL", adx_ok, smc_ok, ltf_ok]
+    matched = sum(1 for c in checks if c)
+    RADAR_DATA[sym] = {
+        "price": round(p, 4),
+        "bias": bias,
+        "adx": round(adx_val, 1),
+        "checks": {"4h": bias != "NEUTRAL", "1h_adx": adx_ok, "15m_smc": smc_ok, "5m_st_macd": ltf_ok},
+        "matched": f"{matched}/4",
+        "ready": matched == 4,
+    }
+    print(
+        f"[RADAR] {sym:<8} ${p:<8.4f} | 4H:{bias:<7} | ADX:{adx_val:>4.1f}({'OK' if adx_ok else 'NO'}) "
+        f"| SMC:{'OK' if smc_ok else 'NO'} | 5m:{'OK' if ltf_ok else 'NO'} | MATCH:{matched}/4",
+        flush=True,
+    )
+
+    if matched < 4:
+        return
 
     sig, sl_price = None, 0.0
     if bias == "BULL" and bull_poi and st5_bull:
