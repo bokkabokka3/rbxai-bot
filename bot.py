@@ -1,13 +1,8 @@
-"""
-RBXAI v9.3 — Final Live/Paper Trading Bot (Single Engine)
-Strategy: 4H Trend (EMA200 + ST) + 1H ADX>=18 + 15m SMC/FVG + 5m ST + MACD
-Pairs: ETHUSDT, SOLUSDT, SUIUSDT, XRPUSDT
-Risk: 0.5% per trade | Target: 2.5% (5R) | Break-Even: 2.0R
-"""
-
 import time
 import json
 import os
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from datetime import datetime, timezone
 import requests
 
@@ -36,9 +31,26 @@ BE_TRIGGER_R = 2.0           # Move SL to Entry at +2R
 SESSION = requests.Session()
 
 
+# ==================== RENDER PORT HANDLER ====================
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"RBXAI v9.3 Live")
+
+    def log_message(self, format, *args):
+        return
+
+
+def start_health_server():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+    print(f"[PORT] Health server listening on port {port}", flush=True)
+    server.serve_forever()
+
+
 # ==================== STATE MANAGEMENT ====================
 def load_state():
-    """Loads persisted bot state or initializes a fresh account state."""
     if os.path.exists(STATE_FILE):
         try:
             with open(STATE_FILE, "r") as f:
@@ -48,15 +60,14 @@ def load_state():
     return {
         "equity": START_EQUITY,
         "peak_equity": START_EQUITY,
-        "positions": {},      # symbol -> position dict
-        "cooldowns": {},      # symbol -> timestamp
-        "last_candle_ts": {}, # symbol -> last traded 5m candle ts
+        "positions": {},
+        "cooldowns": {},
+        "last_candle_ts": {},
         "stats": {"wins": 0, "losses": 0, "pnl": 0.0},
     }
 
 
 def save_state(state):
-    """Safely writes bot state to disk."""
     try:
         with open(STATE_FILE, "w") as f:
             json.dump(state, f, indent=2)
@@ -66,7 +77,6 @@ def save_state(state):
 
 # ==================== MARKET DATA ====================
 def fetch_klines(symbol, interval, limit=250):
-    """Fetches historical klines from Binance public vision API."""
     try:
         r = SESSION.get(
             BASE_URL,
@@ -82,7 +92,6 @@ def fetch_klines(symbol, interval, limit=250):
 
 # ==================== INDICATORS ====================
 def calc_ema(vals, period):
-    """Calculates Exponential Moving Average."""
     if not vals:
         return []
     k = 2.0 / (period + 1)
@@ -95,7 +104,6 @@ def calc_ema(vals, period):
 
 
 def calc_macd_hist(vals):
-    """Calculates MACD histogram (12, 26, 9)."""
     e12, e26 = calc_ema(vals, 12), calc_ema(vals, 26)
     macd = [e12[i] - e26[i] for i in range(len(vals))]
     sig = calc_ema(macd, 9)
@@ -103,7 +111,6 @@ def calc_macd_hist(vals):
 
 
 def calc_atr(h, l, c, period=14):
-    """Calculates Average True Range (Wilder's smoothing)."""
     atr = [0.0] * len(c)
     if len(c) < period + 1:
         return atr
@@ -120,7 +127,6 @@ def calc_atr(h, l, c, period=14):
 
 
 def calc_adx(h, l, c, period=14):
-    """Calculates Average Directional Index (ADX)."""
     n = len(c)
     adx = [0.0] * n
     if n < period * 2 + 2:
@@ -151,7 +157,6 @@ def calc_adx(h, l, c, period=14):
 
 
 def calc_supertrend(h, l, c, period=10, mult=3.0):
-    """Calculates SuperTrend direction series (1 = Bullish, -1 = Bearish)."""
     atr = calc_atr(h, l, c, period)
     n = len(c)
     st_dir, upper, lower = [1] * n, [0.0] * n, [0.0] * n
@@ -171,18 +176,15 @@ def calc_supertrend(h, l, c, period=10, mult=3.0):
 
 # ==================== CORE ENGINE LOGIC ====================
 def now_str():
-    """Returns formatted current UTC timestamp string."""
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def check_symbol(sym, state):
-    """Evaluates open positions or new v9.3 trade setups for a single symbol."""
     now_ts = int(time.time())
     k5 = fetch_klines(sym, "5m", 100)
     if len(k5) < 40:
         return
 
-    # Use live price for SL/TP check
     p = float(k5[-1][4])
     pos = state["positions"].get(sym)
 
@@ -314,6 +316,9 @@ def check_symbol(sym, state):
 
 
 def main():
+    # Start lightweight HTTP server so Render detects open port cleanly
+    threading.Thread(target=start_health_server, daemon=True).start()
+
     state = load_state()
     print("=" * 64, flush=True)
     print(f"RBXAI v9.3 PAPER BOT STARTED | Equity: ${state['equity']:.2f}", flush=True)
