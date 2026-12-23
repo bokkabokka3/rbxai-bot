@@ -927,16 +927,26 @@
       syncAll();
     }
 
-    initChart();
-    const symSelect = document.getElementById("manualSymbol");
-    if (symSelect) {
-      symSelect.addEventListener("change", (e) => loadLiveChart(e.target.value));
-      loadLiveChart(symSelect.value);
-    }
     updateSessions();
     setInterval(updateSessions, 1000);
     syncAll();
     setInterval(syncAll, 5000);
+
+    try {
+      initChart();
+    } catch (e) {
+      console.error("Chart error:", e);
+    }
+
+    try {
+      const symSelect = document.getElementById("manualSymbol");
+      if (symSelect) {
+        symSelect.addEventListener("change", (e) => loadLiveChart(e.target.value));
+        loadLiveChart(symSelect.value);
+      }
+    } catch (e) {
+      console.error("TradingView error:", e);
+    }
   </script>
 </body>
 </html>
