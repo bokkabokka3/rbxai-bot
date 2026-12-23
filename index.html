@@ -1,987 +1,235 @@
+```html
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>RBXAI Crypto 8.2 PRO — Institutional SMC Terminal</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RBXAI Crypto v9.3 — Live Radar Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
-    body {
-      background-color: #0b0e11;
-      color: #eaecef;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .card {
-      background-color: #141921;
-      border: 1px solid #222a35;
-      border-radius: 16px;
-    }
-    .subcard {
-      background-color: #0f131a;
-      border: 1px solid #1e2631;
-      border-radius: 12px;
-    }
-    ::-webkit-scrollbar { width: 4px; height: 4px; }
-    ::-webkit-scrollbar-thumb { background: #2b3544; border-radius: 4px; }
+    body { font-family: 'Inter', sans-serif; background-color: #0b1120; color: #f8fafc; }
+    .card { background: #111827; border: 1px solid #1f2937; }
+    .badge-ok { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .badge-no { background: rgba(100, 116, 139, 0.15); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.25); }
   </style>
 </head>
-<body class="pb-10">
+<body class="min-h-screen antialiased pb-12">
+  <div class="max-w-3xl mx-auto px-4 pt-4 space-y-4">
 
-  <!-- TOP HEADER -->
-  <header class="sticky top-0 z-30 bg-[#0b0e11]/95 backdrop-blur border-b border-[#1e2631] px-4 py-3 flex items-center justify-between">
-    <div class="flex items-center gap-2.5">
-      <div class="w-9 h-9 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-bold text-lg">R</div>
-      <div>
-        <h1 class="text-base font-bold text-white leading-tight">
-          RBXAI Crypto
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 ml-1">8.2 PRO</span>
-        </h1>
-        <div class="flex items-center gap-1.5 text-[11px] text-emerald-400">
-          <span id="connDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="connText">Live Connected</span>
-        </div>
-      </div>
-    </div>
-    <div class="flex items-center gap-1.5">
-      <span id="scanSpeedBadge" class="text-[10px] font-bold px-2 py-1 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">⚡ --s</span>
-      <span id="modeBadge" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">PAPER</span>
-    </div>
-  </header>
-
-  <main class="max-w-lg mx-auto px-3.5 pt-4 space-y-4">
-
-    <!-- TOAST / STATUS BANNER (FIXED TOP POPUP) -->
-    <div id="statusToast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md rounded-xl px-3.5 py-2.5 text-xs font-bold text-center shadow-2xl bg-emerald-600/95 text-white border border-emerald-400"></div>
-
-    <!-- LIVE OPEN POSITIONS -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-amber-400">⚡ Live Open Positions (Trailing SL)</h2>
-        <span id="openCountBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#1b222c] text-gray-300 border border-[#2a3441]">0 / 2 ACTIVE</span>
-      </div>
-      <div id="positionsContainer" class="space-y-2.5">
-        <div class="subcard p-4 text-center text-xs text-gray-400">
-          No active trades. Bot is scanning v8.2 setups...
-        </div>
-      </div>
-    </section>
-
-    <!-- LIVE MARKET SESSIONS (UTC) -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-sky-400">🌐 Live Market Sessions (UTC)</h2>
-        <span id="utcClock" class="text-xs font-mono text-sky-300">--:--:-- UTC</span>
-      </div>
-      <div class="grid grid-cols-3 gap-2 text-center">
-        <div class="subcard py-2.5 px-1">
-          <div class="text-[10px] text-gray-400 uppercase">Asian</div>
-          <div id="sessAsian" class="text-xs font-bold mt-0.5 text-gray-500">CLOSED</div>
-        </div>
-        <div class="subcard py-2.5 px-1">
-          <div class="text-[10px] text-gray-400 uppercase">London</div>
-          <div id="sessLondon" class="text-xs font-bold mt-0.5 text-gray-500">CLOSED</div>
-        </div>
-        <div class="subcard py-2.5 px-1">
-          <div class="text-[10px] text-gray-400 uppercase">New York</div>
-          <div id="sessNY" class="text-xs font-bold mt-0.5 text-gray-500">CLOSED</div>
-        </div>
-      </div>
-      <div class="subcard px-3 py-2 flex items-start justify-between gap-2 text-xs">
-        <span class="text-gray-400 shrink-0">Last Log:</span>
-        <span id="lastLogText" class="text-gray-200 font-mono text-[10px] text-right leading-relaxed break-words">Waiting for bot...</span>
-      </div>
-    </section>
-
-    <!-- VIRTUAL ACCOUNT ($1000 BASE + RELOAD $1000) -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Virtual Account (Net PnL)</h2>
-        <div class="flex items-center gap-2">
-          <button onclick="reloadAccount1000()" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 hover:bg-sky-600/30 transition">
-            🔄 Reload $1000
-          </button>
-          <span id="botStatusBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">ACTIVE</span>
-        </div>
-      </div>
-      <div class="grid grid-cols-2 gap-3">
-        <div class="subcard p-3">
-          <div class="text-[11px] text-gray-400">Virtual Balance</div>
-          <div id="balanceText" class="text-xl font-extrabold text-white mt-1">$1000.00</div>
-        </div>
-        <div class="subcard p-3">
-          <div class="text-[11px] text-gray-400">Net PnL (incl. fees)</div>
-          <div id="pnlText" class="text-xl font-extrabold text-emerald-400 mt-1">+$0.00</div>
-        </div>
-      </div>
-      <!-- USED & AVAILABLE MARGIN -->
-      <div class="grid grid-cols-2 gap-3">
-        <div class="subcard p-2.5">
-          <div class="text-[10px] text-gray-400">Used Margin</div>
-          <div id="usedMarginText" class="text-sm font-extrabold text-amber-400 mt-0.5">$0.00</div>
-        </div>
-        <div class="subcard p-2.5">
-          <div class="text-[10px] text-gray-400">Available Margin</div>
-          <div id="availMarginText" class="text-sm font-extrabold text-sky-400 mt-0.5">$1000.00</div>
-        </div>
-      </div>
-      <div class="subcard px-3 py-2 flex items-center justify-between text-xs">
-        <span class="text-gray-400">Active Status:</span>
-        <span id="activeTradeText" class="font-bold text-amber-400">SCANNING v8.2 PRO...</span>
-      </div>
-    </section>
-
-    <!-- STRATEGY ANALYTICS (v8.2 PRO) -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-emerald-400">📊 Strategy Analytics</h2>
-        <span id="wlCountBadge" class="text-[10px] font-bold text-gray-300">W: 0 | L: 0</span>
-      </div>
-      <div class="grid grid-cols-3 gap-2 text-center">
-        <div class="subcard py-2.5 px-1">
-          <div class="text-[10px] text-gray-400 uppercase">Win Rate</div>
-          <div id="statWinRate" class="text-sm font-extrabold text-emerald-400 mt-0.5">0.0%</div>
-        </div>
-        <div class="subcard py-2.5 px-1">
-          <div class="text-[10px] text-gray-400 uppercase">Profit Factor</div>
-          <div id="statPF" class="text-sm font-extrabold text-sky-400 mt-0.5">0.00</div>
-        </div>
-        <div class="subcard py-2.5 px-1">
-          <div class="text-[10px] text-gray-400 uppercase">Max DD</div>
-          <div id="statDD" class="text-sm font-extrabold text-rose-400 mt-0.5">0.0%</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- BOT ENGINE CONTROLS + DYNAMIC RISK -->
-    <section class="card p-4 space-y-3">
-      <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Bot Engine Control & Risk</h2>
-      <div class="grid grid-cols-2 gap-2.5">
-        <button id="btnToggleStatus" onclick="toggleBotStatus()" class="py-2.5 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-black transition">PAUSE BOT</button>
-        <button id="btnToggleMode" onclick="toggleBotMode()" class="py-2.5 rounded-xl font-bold text-xs bg-blue-600/20 text-blue-300 border border-blue-500/40 transition">SWITCH TO LIVE</button>
-        <button id="btnToggleAuto" onclick="toggleAutoPilot()" class="py-2.5 rounded-xl font-bold text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition">AUTO: ON</button>
-        <button onclick="panicCloseAll()" class="py-2.5 rounded-xl font-bold text-xs bg-rose-600/20 text-rose-400 border border-rose-500/40 transition">PANIC CLOSE ALL</button>
-      </div>
-      <div class="grid grid-cols-2 gap-2.5 pt-1">
-        <div class="subcard p-2">
-          <div class="text-[10px] text-gray-400 mb-1 text-center">Leverage</div>
-          <div class="grid grid-cols-3 gap-1">
-            <button onclick="setRisk('leverage', 5)" id="lev5" class="py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white">5x</button>
-            <button onclick="setRisk('leverage', 10)" id="lev10" class="py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300">10x</button>
-            <button onclick="setRisk('leverage', 15)" id="lev15" class="py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300">15x</button>
-          </div>
-        </div>
-        <div class="subcard p-2">
-          <div class="text-[10px] text-gray-400 mb-1 text-center">Min Entry %</div>
-          <div class="grid grid-cols-3 gap-1">
-            <button onclick="setRisk('min_radar', 70)" id="rad70" class="py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300">70%</button>
-            <button onclick="setRisk('min_radar', 75)" id="rad75" class="py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300">75%</button>
-            <button onclick="setRisk('min_radar', 80)" id="rad80" class="py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white">80%</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- QUICK MANUAL ORDER (CRYPTO + COMMODITIES) -->
-    <section class="card p-4 space-y-3">
-      <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Quick Manual Override</h2>
-      <div class="flex gap-2">
-        <select id="manualSymbol" class="flex-1 bg-[#0f131a] border border-[#2a3441] rounded-xl px-3 py-2 text-xs text-white font-semibold outline-none">
-          <optgroup label="Commodities">
-            <option value="PAXGUSDT">PAXGUSDT (GOLD)</option>
-            <option value="GOLD">GOLD (XAU)</option>
-            <option value="SILVER">SILVER (XAG)</option>
-            <option value="CRUDEOIL">CRUDE OIL (WTI)</option>
-          </optgroup>
-          <optgroup label="Crypto">
-            <option value="BTCUSDT">BTCUSDT</option>
-            <option value="ETHUSDT">ETHUSDT</option>
-            <option value="SOLUSDT">SOLUSDT</option>
-            <option value="BNBUSDT">BNBUSDT</option>
-            <option value="XRPUSDT">XRPUSDT</option>
-            <option value="SUIUSDT">SUIUSDT</option>
-            <option value="DOGEUSDT">DOGEUSDT</option>
-            <option value="ADAUSDT">ADAUSDT</option>
-            <option value="LINKUSDT">LINKUSDT</option>
-            <option value="AVAXUSDT">AVAXUSDT</option>
-          </optgroup>
-        </select>
-        <button id="btnManualLong" onclick="sendManualOrder('LONG')" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition text-white">LONG</button>
-        <button id="btnManualShort" onclick="sendManualOrder('SHORT')" class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 active:scale-95 transition text-white">SHORT</button>
-      </div>
-    </section>
-
-    <!-- LIVE TRADINGVIEW CHART -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-sky-400">📈 Live Market Chart</h2>
-        <span id="chartPairLabel" class="text-[10px] font-bold text-amber-400">PAXG (GOLD)</span>
-      </div>
-      <div class="rounded-xl overflow-hidden border border-[#222a35]" style="height: 360px;">
-        <div id="tv_chart_container" style="height: 100%; width: 100%;"></div>
-      </div>
-    </section>
-
-    <!-- TOP GAINERS & LOSERS (24H) -->
-    <section class="card p-4 space-y-3">
-      <h2 class="text-xs font-bold tracking-wider uppercase text-sky-400">📊 Top Gainers & Losers (24h)</h2>
-      <div class="grid grid-cols-2 gap-2.5">
-        <div class="subcard p-2.5 space-y-1.5">
-          <div class="text-[10px] font-bold text-emerald-400 uppercase">🔥 Top Gainers</div>
-          <div id="gainersList" class="space-y-1 text-[11px]">
-            <div class="text-gray-500">Loading...</div>
-          </div>
-        </div>
-        <div class="subcard p-2.5 space-y-1.5">
-          <div class="text-[10px] font-bold text-rose-400 uppercase">❄️ Top Losers</div>
-          <div id="losersList" class="space-y-1 text-[11px]">
-            <div class="text-gray-500">Loading...</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- LIVE SMC RADAR WITH PRICE, 24H % & FILTER TABS -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-purple-400">🎯 Live SMC Radar (Triple-Engine)</h2>
-        <span id="minEntryLabel" class="text-[10px] text-gray-400">Min Entry: 80%</span>
-      </div>
-      <div class="grid grid-cols-3 gap-1.5 bg-[#0f131a] p-1 rounded-xl border border-[#1e2631]">
-        <button onclick="setRadarFilter('ALL')" id="tabALL" class="py-1.5 rounded-lg text-[10px] font-bold bg-purple-600 text-white">ALL</button>
-        <button onclick="setRadarFilter('CRYPTO')" id="tabCRYPTO" class="py-1.5 rounded-lg text-[10px] font-bold text-gray-400">CRYPTO</button>
-        <button onclick="setRadarFilter('COMMODITY')" id="tabCOMMODITY" class="py-1.5 rounded-lg text-[10px] font-bold text-gray-400">COMMODITIES</button>
-      </div>
-      <div id="radarContainer" class="space-y-2 max-h-80 overflow-y-auto pr-1">
-        <div class="text-xs text-gray-500 text-center py-4">Loading SMC radar data...</div>
-      </div>
-    </section>
-
-    <!-- EQUITY CURVE ($1000 BASE) -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-emerald-400">📈 Equity Curve ($1000 Base)</h2>
-        <span id="winRateBadge" class="text-[11px] font-semibold text-gray-300">Win Rate: 0%</span>
-      </div>
-      <div class="h-44">
-        <canvas id="equityChart"></canvas>
-      </div>
-    </section>
-
-    <!-- TRADE HISTORY + DOWNLOAD STATISTICS -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-gray-300">Recent Trade History</h2>
-        <button onclick="downloadStatsCSV()" class="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-sky-600/20 text-sky-300 border border-sky-500/40 hover:bg-sky-600/30 transition">
-          📥 Download Stats
-        </button>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-[11px]">
-          <thead class="text-gray-400 border-b border-[#222a35]">
-            <tr>
-              <th class="py-1.5">Time</th>
-              <th>Pair / Setup</th>
-              <th>Side</th>
-              <th>Exit</th>
-              <th class="text-right">Net PnL</th>
-            </tr>
-          </thead>
-          <tbody id="historyBody" class="divide-y divide-[#1b222c]">
-            <tr><td colspan="5" class="py-4 text-center text-gray-500">No closed trades yet.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-  </main>
-
-  <!-- MANUAL TRADE POPUP MODAL -->
-  <div id="manualModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="card w-full max-w-sm p-4 space-y-3 border border-sky-500/40 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-[#222a35] pb-2">
-        <h3 class="text-sm font-extrabold text-white">⚡ Manual Trade Setup</h3>
-        <button onclick="closeManualModal()" class="text-gray-400 hover:text-white text-lg font-bold px-2">&times;</button>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2 text-xs">
-        <div class="subcard p-2">
-          <div class="text-[10px] text-gray-400">Pair</div>
-          <div id="mmPair" class="font-bold text-white">--</div>
-        </div>
-        <div class="subcard p-2">
-          <div class="text-[10px] text-gray-400">Direction / Live Price</div>
-          <div class="flex items-center gap-1.5">
-            <span id="mmSide" class="font-extrabold text-emerald-400">LONG</span>
-            <span id="mmPrice" class="font-mono text-gray-200">$0</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="space-y-2 text-xs">
+    <!-- Header -->
+    <header class="card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-extrabold text-lg">R</div>
         <div>
-          <label class="text-[10px] text-gray-400">Capital Use (% of Balance)</label>
-          <div class="grid grid-cols-4 gap-1.5 mt-1">
-            <button type="button" onclick="setMMCap(25)" id="mmCap25" class="py-1 rounded-lg bg-[#1b222c] text-gray-300 font-bold text-[10px]">25%</button>
-            <button type="button" onclick="setMMCap(50)" id="mmCap50" class="py-1 rounded-lg bg-sky-600 text-white font-bold text-[10px]">50%</button>
-            <button type="button" onclick="setMMCap(75)" id="mmCap75" class="py-1 rounded-lg bg-[#1b222c] text-gray-300 font-bold text-[10px]">75%</button>
-            <button type="button" onclick="setMMCap(100)" id="mmCap100" class="py-1 rounded-lg bg-[#1b222c] text-gray-300 font-bold text-[10px]">100%</button>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-lg text-white">RBXAI Crypto</h1>
+            <span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">9.3 PRO</span>
           </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-[10px] text-rose-400 font-bold">Stop Loss (%)</label>
-            <input id="mmSlPct" type="number" step="0.1" value="1.5" oninput="calcManualPreview()" class="w-full mt-1 bg-[#0f131a] border border-[#2a3441] rounded-lg px-2.5 py-1.5 text-white font-bold outline-none" />
-          </div>
-          <div>
-            <label class="text-[10px] text-emerald-400 font-bold">Target TP (%)</label>
-            <input id="mmTpPct" type="number" step="0.1" value="3.5" oninput="calcManualPreview()" class="w-full mt-1 bg-[#0f131a] border border-[#2a3441] rounded-lg px-2.5 py-1.5 text-white font-bold outline-none" />
+          <div class="flex items-center gap-1.5 text-xs text-slate-400">
+            <span id="connDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="connText">Waiting for API...</span>
           </div>
         </div>
       </div>
-
-      <div class="subcard p-2.5 space-y-1.5 text-[11px]">
-        <div class="flex justify-between"><span class="text-gray-400">Margin Used:</span><span id="mmMargin" class="font-bold text-white">$0.00</span></div>
-        <div class="flex justify-between"><span class="text-gray-400">Lot / Position Size:</span><span id="mmNotional" class="font-bold text-sky-400">$0.00 (5x)</span></div>
-        <div class="flex justify-between"><span class="text-gray-400">SL Price (Risk):</span><span id="mmSlPrice" class="font-bold text-rose-400">$0 (-$0)</span></div>
-        <div class="flex justify-between"><span class="text-gray-400">TP Price (Profit):</span><span id="mmTpPrice" class="font-bold text-emerald-400">$0 (+$0)</span></div>
+      <div class="flex items-center gap-2">
+        <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PAPER</span>
+        <span id="utcClock" class="px-3 py-1 rounded-full text-xs font-mono bg-slate-800 text-slate-300 border border-slate-700">--:--:-- UTC</span>
       </div>
+    </header>
 
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <button onclick="closeManualModal()" class="py-2 rounded-xl text-xs font-bold bg-[#1b222c] text-gray-300">CANCEL</button>
-        <button id="mmConfirmBtn" onclick="confirmManualOrder()" class="py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white">CONFIRM TRADE</button>
+    <!-- Render API URL Settings -->
+    <section class="card rounded-2xl p-3 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+      <input id="apiUrlInput" type="text" placeholder="Paste your Render URL (e.g. https://your-bot.onrender.com)"
+        class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500" />
+      <button id="saveUrlBtn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">
+        Connect Live
+      </button>
+    </section>
+
+    <!-- Virtual Account Stats -->
+    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-bold tracking-wider uppercase text-slate-400">Virtual Account (v9.3 Single Engine)</h2>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">ACTIVE</span>
       </div>
-    </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Virtual Balance</div>
+          <div id="equityVal" class="text-lg font-extrabold text-white mt-0.5">$1000.00</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Net PnL</div>
+          <div id="pnlVal" class="text-lg font-extrabold text-emerald-400 mt-0.5">+$0.00</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Wins / Losses</div>
+          <div id="wlVal" class="text-lg font-extrabold text-sky-400 mt-0.5">0 / 0</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Risk / Target</div>
+          <div class="text-lg font-extrabold text-amber-300 mt-0.5">0.5% / 2.5%</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Open Positions -->
+    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-amber-300">⚡ LIVE OPEN POSITIONS (BE @ 2.0R)</h2>
+        <span id="openCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">0 / 2 ACTIVE</span>
+      </div>
+      <div id="positionsContainer" class="text-center py-6 text-sm text-slate-500 bg-slate-900/50 border border-slate-800 rounded-xl">
+        No active trades. Bot is scanning v9.3 (4/4 Exact Match)...
+      </div>
+    </section>
+
+    <!-- Live v9.3 4/4 Exact Match Radar -->
+    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <h2 class="text-sm font-bold text-purple-300">🎯 LIVE v9.3 RADAR (4-STEP SCANNER)</h2>
+        <span class="text-xs font-semibold text-slate-400">Trigger: <span class="text-emerald-400">4 / 4 (100% Match)</span></span>
+      </div>
+      <div id="radarContainer" class="space-y-3">
+        <div class="text-center py-6 text-sm text-slate-500 bg-slate-900/50 border border-slate-800 rounded-xl">
+          Connect your Render URL above to view live radar data.
+        </div>
+      </div>
+    </section>
+
   </div>
 
   <script>
-    const FIREBASE_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com";
-    const START_EQUITY = 1000.0;
+    const SYMBOLS = ["ETHUSDT", "SOLUSDT", "SUIUSDT", "XRPUSDT"];
+    const apiInput = document.getElementById("apiUrlInput");
+    const saveBtn = document.getElementById("saveUrlBtn");
+    const connDot = document.getElementById("connDot");
+    const connText = document.getElementById("connText");
 
-    let currentSettings = { status: "ACTIVE", mode: "PAPER", auto_pilot: true, leverage: 5, min_radar: 80 };
-    let equityChart = null;
-    let latestHistoryItems = [];
-    let latestRadarData = {};
-    let radarFilter = "ALL";
-    let mmState = { sym: "BTCUSDT", side: "LONG", price: 0, capPct: 50 };
+    let baseUrl = localStorage.getItem("rbxai_v93_url") || "";
+    apiInput.value = baseUrl;
 
-    function showToast(msg, isError = false) {
-      const el = document.getElementById("statusToast");
-      el.textContent = msg;
-      el.className = isError
-        ? "fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md rounded-xl px-3.5 py-2.5 text-xs font-bold text-center shadow-2xl bg-rose-600/95 text-white border border-rose-400"
-        : "fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-md rounded-xl px-3.5 py-2.5 text-xs font-bold text-center shadow-2xl bg-emerald-600/95 text-white border border-emerald-400";
-      setTimeout(() => el.classList.add("hidden"), 3000);
-    }
+    saveBtn.addEventListener("click", () => {
+      const cleaned = apiInput.value.trim().replace(/\/+$/, "");
+      if (!cleaned) return;
+      baseUrl = cleaned;
+      localStorage.setItem("rbxai_v93_url", baseUrl);
+      fetchStatus();
+    });
 
-    function setRadarFilter(type) {
-      radarFilter = type;
-      ["ALL", "CRYPTO", "COMMODITY"].forEach(t => {
-        const btn = document.getElementById(`tab${t}`);
-        btn.className = (t === type)
-          ? "py-1.5 rounded-lg text-[10px] font-bold bg-purple-600 text-white"
-          : "py-1.5 rounded-lg text-[10px] font-bold text-gray-400";
-      });
-      renderRadar(latestRadarData);
-    }
-
-    async function setRisk(key, val) {
-      const payload = {};
-      payload[key] = val;
-      await fbPatch("rbxai_bot/settings", payload);
-      showToast(`${key === "leverage" ? "Leverage" : "Min Entry"} updated to ${val}${key === "leverage" ? "x" : "%"}`);
-      syncAll();
-    }
-
-    function updateRiskUI() {
-      const lev = Number(currentSettings.leverage || 5);
-      const rad = Number(currentSettings.min_radar || 80);
-      [5, 10, 15].forEach(v => {
-        const el = document.getElementById(`lev${v}`);
-        if (el) el.className = (v === lev) ? "py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white" : "py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300";
-      });
-      [70, 75, 80].forEach(v => {
-        const el = document.getElementById(`rad${v}`);
-        if (el) el.className = (v === rad) ? "py-1 rounded-lg text-[10px] font-bold bg-sky-600 text-white" : "py-1 rounded-lg text-[10px] font-bold bg-[#1b222c] text-gray-300";
-      });
-      document.getElementById("minEntryLabel").textContent = `Min Entry: ${rad}%`;
-    }
-
-    function downloadStatsCSV() {
-      if (!latestHistoryItems || latestHistoryItems.length === 0) {
-        showToast("Download చేయడానికి ట్రేడ్ హిస్టరీ ఇంకా లేదు.", true);
-        return;
-      }
-
-      const headers = ["Time", "Pair", "Side", "Entry", "Exit", "Net PnL ($)", "Fee ($)", "Reason", "Setup", "Running Balance ($)"];
-      let running = START_EQUITY;
-      const rows = latestHistoryItems.map(t => {
-        const pnl = Number(t.pnl || 0);
-        running = +(running + pnl).toFixed(2);
-        return [
-          t.time || "",
-          t.symbol || "",
-          t.side || "",
-          t.entry || "",
-          t.exit || "",
-          pnl.toFixed(2),
-          Number(t.fee || 0).toFixed(2),
-          t.reason || "",
-          `"${(t.setup || "").replace(/"/g, '""')}"`,
-          running.toFixed(2)
-        ].join(",");
-      });
-
-      const csvContent = [headers.join(","), ...rows].join("\n");
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `RBXAI_v82_Trade_Stats_${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast("Stats CSV డౌన్‌లోడ్ అయింది!");
-    }
-
-    async function fbGet(path) {
-      const res = await fetch(`${FIREBASE_URL}/${path}.json`);
-      return res.json();
-    }
-
-    async function fbPatch(path, data) {
-      await fetch(`${FIREBASE_URL}/${path}.json`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-    }
-
-    function updateSessions() {
+    function updateClock() {
       const now = new Date();
-      const h = now.getUTCHours();
-      const m = String(now.getUTCMinutes()).padStart(2, "0");
-      const s = String(now.getUTCSeconds()).padStart(2, "0");
-      document.getElementById("utcClock").textContent = `${String(h).padStart(2, "0")}:${m}:${s} UTC`;
+      const hh = String(now.getUTCHours()).padStart(2, "0");
+      const mm = String(now.getUTCMinutes()).padStart(2, "0");
+      const ss = String(now.getUTCSeconds()).padStart(2, "0");
+      document.getElementById("utcClock").textContent = `${hh}:${mm}:${ss} UTC`;
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
 
-      const asian = document.getElementById("sessAsian");
-      const london = document.getElementById("sessLondon");
-      const ny = document.getElementById("sessNY");
-
-      const asianOpen = h >= 0 && h < 9;
-      const londonOpen = h >= 7 && h < 16;
-      const nyOpen = h >= 12 && h < 21;
-      const nyKZ = h >= 12 && h < 16;
-      const lonKZ = h >= 7 && h < 11;
-
-      asian.textContent = asianOpen ? "OPEN" : "CLOSED";
-      asian.className = `text-xs font-bold mt-0.5 ${asianOpen ? "text-emerald-400" : "text-gray-500"}`;
-
-      london.textContent = lonKZ ? "🔥 KILL-ZONE" : (londonOpen ? "OPEN" : "CLOSED");
-      london.className = `text-xs font-bold mt-0.5 ${lonKZ ? "text-amber-400" : (londonOpen ? "text-emerald-400" : "text-gray-500")}`;
-
-      ny.textContent = nyKZ ? "🔥 KILL-ZONE" : (nyOpen ? "OPEN" : "CLOSED");
-      ny.className = `text-xs font-bold mt-0.5 ${nyKZ ? "text-amber-400" : (nyOpen ? "text-emerald-400" : "text-gray-500")}`;
+    function renderBadge(label, ok) {
+      return `<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${ok ? "badge-ok" : "badge-no"}">${ok ? "✓" : "•"} ${label}</span>`;
     }
 
-    function initChart() {
-      const ctx = document.getElementById("equityChart").getContext("2d");
-      equityChart = new Chart(ctx, {
-        type: "line",
-        data: {
-          labels: ["Start"],
-          datasets: [{
-            label: "Equity ($)",
-            data: [START_EQUITY],
-            borderColor: "#10b981",
-            backgroundColor: "rgba(16, 185, 129, 0.12)",
-            borderWidth: 2,
-            fill: true,
-            tension: 0.3,
-            pointRadius: 2
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { ticks: { color: "#6b7280", font: { size: 9 } }, grid: { color: "#1b222c" } },
-            y: { ticks: { color: "#9ca3af", font: { size: 10 } }, grid: { color: "#1b222c" } }
-          }
-        }
-      });
-    }
+    function renderDashboard(data) {
+      connDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+      connText.textContent = "Live Connected (v9.3)";
 
-    function loadLiveChart(sym) {
-      let tvSym = "BINANCE:" + sym;
-      if (sym === "GOLD" || sym === "PAXGUSDT") tvSym = "OANDA:XAUUSD";
-      else if (sym === "SILVER") tvSym = "OANDA:XAGUSD";
-      else if (sym === "CRUDEOIL") tvSym = "TVC:USOIL";
+      const eq = Number(data.equity || 1000);
+      const stats = data.stats || { wins: 0, losses: 0, pnl: 0 };
+      const pnl = Number(stats.pnl || 0);
 
-      const labelEl = document.getElementById("chartPairLabel");
-      if (labelEl) labelEl.textContent = sym === "PAXGUSDT" ? "PAXG (GOLD)" : sym;
+      document.getElementById("equityVal").textContent = `$${eq.toFixed(2)}`;
+      const pnlEl = document.getElementById("pnlVal");
+      pnlEl.textContent = `${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`;
+      pnlEl.className = `text-lg font-extrabold mt-0.5 ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`;
+      document.getElementById("wlVal").textContent = `${stats.wins || 0} / ${stats.losses || 0}`;
 
-      const container = document.getElementById("tv_chart_container");
-      if (!container) return;
-      container.innerHTML = "";
-
-      const iframe = document.createElement("iframe");
-      iframe.style.width = "100%";
-      iframe.style.height = "100%";
-      iframe.style.border = "0";
-      iframe.src = `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(tvSym)}&interval=5&theme=dark&style=1&timezone=Asia%2FKolkata&withdateranges=1&hide_side_toolbar=1&allow_symbol_change=1`;
-      container.appendChild(iframe);
-    }
-
-    function getTradingViewUrl(sym) {
-      if (sym === "GOLD" || sym === "PAXGUSDT") return "https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD";
-      if (sym === "SILVER") return "https://www.tradingview.com/chart/?symbol=OANDA:XAGUSD";
-      if (sym === "CRUDEOIL") return "https://www.tradingview.com/chart/?symbol=TVC:USOIL";
-      return `https://www.tradingview.com/chart/?symbol=BINANCE:${sym}`;
-    }
-
-    function renderPositions(trades) {
-      const container = document.getElementById("positionsContainer");
-      const badge = document.getElementById("openCountBadge");
-      if (!Array.isArray(trades) || trades.length === 0) {
-        badge.textContent = "0 / 2 ACTIVE";
-        container.innerHTML = `<div class="subcard p-4 text-center text-xs text-gray-400">No active trades. Bot is scanning v8.2 setups...</div>`;
-        return;
-      }
-
-      badge.textContent = `${trades.length} / 2 ACTIVE`;
-      container.innerHTML = trades.map(t => {
-        const pnl = Number(t.live_pnl || 0);
-        const isNeg = pnl < 0;
-        const pnlStr = `${isNeg ? "-" : "+"}$${Math.abs(pnl).toFixed(2)}`;
-        const pnlColor = isNeg ? "text-rose-400" : "text-emerald-400";
-        const sideColor = t.side === "LONG" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400";
-        const trailTag = t.trail_done ? "🔒 +50%" : (t.breakeven_done ? "🛡️ BE" : "");
-        const tvUrl = getTradingViewUrl(t.symbol);
-        return `
-          <a href="${tvUrl}" target="_blank" class="block subcard p-3.5 hover:border-sky-500/50 transition">
-            <div class="flex items-center justify-between mb-2">
-              <div class="flex items-center gap-2">
-                <span class="text-[10px] font-bold text-gray-400">SLOT ${t.slot || 1}</span>
-                <span class="text-sm font-extrabold text-white">${t.symbol}</span>
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${sideColor}">${t.side} ${t.leverage || 5}x</span>
-                ${trailTag ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">${trailTag}</span>` : ""}
-              </div>
-              <span class="text-sm font-extrabold ${pnlColor}">${pnlStr}</span>
-            </div>
-            <div class="grid grid-cols-4 gap-1.5 text-center text-[10px]">
-              <div class="bg-[#141921] rounded-lg py-1.5"><div class="text-gray-400">Entry</div><div class="font-bold text-sky-400">$${t.entry}</div></div>
-              <div class="bg-[#141921] rounded-lg py-1.5"><div class="text-gray-400">Live</div><div class="font-bold text-white">$${t.live_price}</div></div>
-              <div class="bg-[#141921] rounded-lg py-1.5"><div class="text-gray-400">TP</div><div class="font-bold text-emerald-400">${t.tp > 0 ? '$' + t.tp : 'ST FLIP'}</div></div>
-              <div class="bg-[#141921] rounded-lg py-1.5"><div class="text-gray-400">SL</div><div class="font-bold text-rose-400">$${t.sl}</div></div>
-            </div>
-          </a>`;
-      }).join("");
-    }
-
-    function renderRadar(radarObj) {
-      const container = document.getElementById("radarContainer");
-      if (!radarObj || typeof radarObj !== "object") return;
-      latestRadarData = radarObj;
-      let allList = Object.entries(radarObj).map(([sym, val]) => ({ sym, ...val }));
-
-      const byChange = allList.slice().sort((a, b) => (Number(b.change_pct || 0)) - (Number(a.change_pct || 0)));
-      const gainers = byChange.slice(0, 3);
-      const losers = byChange.slice(-3).reverse();
-
-      const gainEl = document.getElementById("gainersList");
-      const loseEl = document.getElementById("losersList");
-      if (gainEl) {
-        gainEl.innerHTML = gainers.map(g => {
-          const ch = Number(g.change_pct || 0);
-          return `<div class="flex justify-between">
-            <span class="font-bold text-white">${g.sym.replace("USDT", "")}</span>
-            <span class="font-bold ${ch >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span>
-          </div>`;
-        }).join("");
-      }
-      if (loseEl) {
-        loseEl.innerHTML = losers.map(l => {
-          const ch = Number(l.change_pct || 0);
-          return `<div class="flex justify-between">
-            <span class="font-bold text-white">${l.sym.replace("USDT", "")}</span>
-            <span class="font-bold ${ch >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span>
-          </div>`;
-        }).join("");
-      }
-
-      let list = allList;
-      if (radarFilter === "CRYPTO") {
-        list = list.filter(x => x.type === "CRYPTO" && x.sym !== "PAXGUSDT");
-      } else if (radarFilter === "COMMODITY") {
-        list = list.filter(x => x.type === "COMMODITY" || x.type === "GOLD" || ["GOLD", "SILVER", "CRUDEOIL", "PAXGUSDT"].includes(x.sym));
-      }
-
-      list.sort((a, b) => (b.pct || 0) - (a.pct || 0));
-      const minRad = Number(currentSettings.min_radar || 80);
-
-      container.innerHTML = list.map(item => {
-        const pct = item.pct || 0;
-        const ch = Number(item.change_pct || 0);
-        const chColor = ch >= 0 ? "text-emerald-400" : "text-rose-400";
-        const barColor = pct >= minRad ? "bg-emerald-500" : (pct >= 50 ? "bg-amber-400" : "bg-sky-500");
-        const dirColor = item.dir === "LONG" ? "text-emerald-400" : (item.dir === "SHORT" ? "text-rose-400" : "text-gray-400");
-        const displayName = item.sym === "PAXGUSDT" ? "PAXG" : item.sym.replace("USDT", "");
-        const goldBadge = item.sym === "PAXGUSDT" ? `<span class="text-[8px] font-bold px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">GOLD</span>` : "";
-
-        return `
-          <div class="subcard px-3 py-2 space-y-1">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="font-bold text-white shrink-0">${displayName}</span>
-                ${goldBadge}
-                <span class="text-[10px] font-semibold ${dirColor} shrink-0">${item.dir || "WAIT"}</span>
-                <span class="text-[9px] text-gray-400 truncate">${item.status || ""}</span>
-              </div>
-              <div class="text-right shrink-0">
-                <span class="font-extrabold text-white">$${item.price || "-"}</span>
-                <span class="text-[10px] font-bold ${chColor} ml-1">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span>
-                <span class="text-[10px] text-gray-300 ml-1">(${pct}%)</span>
-              </div>
-            </div>
-            <div class="w-full h-1.5 bg-[#1b222c] rounded-full overflow-hidden">
-              <div class="h-full ${barColor} rounded-full transition-all duration-300" style="width:${pct}%"></div>
-            </div>
-          </div>`;
-      }).join("");
-    }
-
-    function renderHistory(historyObj) {
-      const tbody = document.getElementById("historyBody");
-      if (!historyObj || typeof historyObj !== "object") return;
-      const items = Object.values(historyObj);
-      latestHistoryItems = items;
-      if (items.length === 0) return;
-
-      let running = START_EQUITY;
-      let wins = 0;
-      const labels = ["Start"];
-      const values = [START_EQUITY];
-
-      items.forEach(t => {
-        const p = Number(t.pnl || 0);
-        if (p > 0) wins++;
-        running = +(running + p).toFixed(2);
-        labels.push(t.time || "");
-        values.push(running);
-      });
-
-      const winRate = ((wins / items.length) * 100).toFixed(1);
-      document.getElementById("winRateBadge").textContent = `Win Rate: ${winRate}% (${wins}/${items.length})`;
-
-      if (equityChart) {
-        equityChart.data.labels = labels;
-        equityChart.data.datasets[0].data = values;
-        equityChart.update();
-      }
-
-      tbody.innerHTML = items.slice().reverse().slice(0, 15).map(t => {
-        const p = Number(t.pnl || 0);
-        const isNeg = p < 0;
-        const setupText = t.setup || t.reason || "";
-        return `
-          <tr>
-            <td class="py-2 text-gray-400 align-top">${t.time || "-"}</td>
-            <td class="py-2 align-top">
-              <div class="font-bold text-white">${t.symbol || "-"}</div>
-              ${setupText ? `<div class="text-[9px] text-gray-400 truncate max-w-[140px]">${setupText}</div>` : ""}
-            </td>
-            <td class="py-2 align-top ${t.side === "LONG" ? "text-emerald-400" : "text-rose-400"} font-semibold">${t.side || "-"}</td>
-            <td class="py-2 align-top text-gray-300">$${t.exit || "-"}</td>
-            <td class="py-2 align-top text-right font-bold ${isNeg ? "text-rose-400" : "text-emerald-400"}">${isNeg ? "-" : "+"}$${Math.abs(p).toFixed(2)}</td>
-          </tr>`;
-      }).join("");
-    }
-
-    async function syncAll() {
-      try {
-        const [stats, settings, history] = await Promise.all([
-          fbGet("rbxai_bot/stats"),
-          fbGet("rbxai_bot/settings"),
-          fbGet("rbxai_bot/history")
-        ]);
-
-        if (settings && typeof settings === "object") {
-          currentSettings = { ...currentSettings, ...settings };
-          const statusBtn = document.getElementById("btnToggleStatus");
-          const modeBtn = document.getElementById("btnToggleMode");
-          const autoBtn = document.getElementById("btnToggleAuto");
-          const statusBadge = document.getElementById("botStatusBadge");
-          const modeBadge = document.getElementById("modeBadge");
-
-          const isActive = currentSettings.status !== "PAUSED";
-          statusBadge.textContent = isActive ? "ACTIVE" : "PAUSED";
-          statusBadge.className = isActive
-            ? "text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-            : "text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30";
-          statusBtn.textContent = isActive ? "PAUSE BOT" : "START BOT";
-
-          modeBadge.textContent = currentSettings.mode || "PAPER";
-          modeBtn.textContent = currentSettings.mode === "LIVE" ? "SWITCH TO PAPER" : "SWITCH TO LIVE";
-          autoBtn.textContent = currentSettings.auto_pilot ? "AUTO: ON" : "AUTO: MANUAL";
-          autoBtn.className = currentSettings.auto_pilot
-            ? "py-2.5 rounded-xl font-bold text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition"
-            : "py-2.5 rounded-xl font-bold text-xs bg-amber-500/20 text-amber-300 border border-amber-500/40 transition";
-          updateRiskUI();
-        }
-
-        if (stats && typeof stats === "object") {
-          document.getElementById("balanceText").textContent = stats.balance || "$1000.00";
-          const pnlVal = stats.pnl || "+$0.00";
-          const pnlEl = document.getElementById("pnlText");
-          pnlEl.textContent = pnlVal;
-          pnlEl.className = `text-xl font-extrabold mt-1 ${String(pnlVal).includes("-") ? "text-rose-400" : "text-emerald-400"}`;
-
-          const activeText = stats.active_trade || "SCANNING v8.2 PRO...";
-          const activeEl = document.getElementById("activeTradeText");
-          activeEl.textContent = activeText;
-          if (activeText.includes("CONSEC LOSS REST") || activeText.includes("DAILY LOSS PAUSE")) {
-            activeEl.className = "font-bold text-rose-400";
-          } else if (activeText.includes("ACTIVE")) {
-            activeEl.className = "font-bold text-emerald-400";
-          } else {
-            activeEl.className = "font-bold text-amber-400";
-          }
-
-          if (stats.scan_time_sec !== undefined) {
-            document.getElementById("scanSpeedBadge").textContent = `⚡ ${stats.scan_time_sec}s`;
-          }
-          if (stats.win_rate !== undefined) {
-            document.getElementById("statWinRate").textContent = stats.win_rate;
-          }
-          if (stats.profit_factor !== undefined) {
-            document.getElementById("statPF").textContent = Number(stats.profit_factor).toFixed(2);
-          }
-          if (stats.max_drawdown !== undefined) {
-            document.getElementById("statDD").textContent = stats.max_drawdown;
-          }
-          if (stats.wins !== undefined || stats.losses !== undefined) {
-            document.getElementById("wlCountBadge").textContent = `W: ${stats.wins || 0} | L: ${stats.losses || 0}`;
-          }
-
-          document.getElementById("lastLogText").textContent = stats.last_log || "Running...";
-          renderPositions(stats.active_trades || []);
-
-          // Used Margin & Available Margin calculation
-          const balNum = parseFloat(String(stats.balance || "1000").replace(/[^0-9.-]/g, "")) || 1000;
-          const tradesArr = Array.isArray(stats.active_trades) ? stats.active_trades : [];
-          let usedMargin = 0;
-
-          tradesArr.forEach(t => {
-            if (t.margin !== undefined && Number(t.margin) > 0) {
-              usedMargin += Number(t.margin);
-            } else if (t.cap_pct !== undefined && Number(t.cap_pct) > 0) {
-              usedMargin += (balNum * (Number(t.cap_pct) / 100));
-            } else {
-              usedMargin += (balNum * 0.50);
-            }
-          });
-
-          if (usedMargin > balNum) usedMargin = balNum;
-          const availMargin = Math.max(0, balNum - usedMargin);
-
-          const usedEl = document.getElementById("usedMarginText");
-          const availEl = document.getElementById("availMarginText");
-          if (usedEl) usedEl.textContent = `$${usedMargin.toFixed(2)}`;
-          if (availEl) availEl.textContent = `$${availMargin.toFixed(2)}`;
-
-          renderRadar(stats.radar || {});
-        }
-
-        renderHistory(history);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    async function toggleBotStatus() {
-      const next = currentSettings.status === "PAUSED" ? "ACTIVE" : "PAUSED";
-      await fbPatch("rbxai_bot/settings", { status: next });
-      showToast(`Bot set to ${next}`);
-      syncAll();
-    }
-
-    async function toggleBotMode() {
-      const next = currentSettings.mode === "LIVE" ? "PAPER" : "LIVE";
-      await fbPatch("rbxai_bot/settings", { mode: next });
-      showToast(`Switched to ${next} MODE`);
-      syncAll();
-    }
-
-    async function toggleAutoPilot() {
-      const next = !currentSettings.auto_pilot;
-      await fbPatch("rbxai_bot/settings", { auto_pilot: next });
-      showToast(`Auto-Pilot ${next ? "ON" : "MANUAL"}`);
-      syncAll();
-    }
-
-    async function panicCloseAll() {
-      await fbPatch("rbxai_bot/settings", { panic_close: true });
-      showToast("PANIC CLOSE sent to bot!", true);
-    }
-
-    function sendManualOrder(side) {
-      const sym = document.getElementById("manualSymbol").value;
-      const btn = document.getElementById(side === "LONG" ? "btnManualLong" : "btnManualShort");
-      if (btn) {
-        btn.classList.add("ring-2", "ring-white");
-        setTimeout(() => btn.classList.remove("ring-2", "ring-white"), 300);
-      }
-
-      const info = latestRadarData[sym] || latestRadarData[sym === "GOLD" ? "PAXGUSDT" : sym] || {};
-      const livePrice = Number(info.price || 0);
-
-      mmState = { sym, side, price: livePrice, capPct: 50 };
-
-      document.getElementById("mmPair").textContent = sym === "PAXGUSDT" ? "PAXG (GOLD)" : sym;
-      const sideEl = document.getElementById("mmSide");
-      sideEl.textContent = side;
-      sideEl.className = side === "LONG" ? "font-extrabold text-emerald-400" : "font-extrabold text-rose-400";
-      document.getElementById("mmPrice").textContent = livePrice > 0 ? `$${livePrice}` : "Fetching...";
-
-      const cBtn = document.getElementById("mmConfirmBtn");
-      cBtn.className = side === "LONG"
-        ? "py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
-        : "py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white";
-
-      setMMCap(50);
-      document.getElementById("manualModal").classList.remove("hidden");
-    }
-
-    function closeManualModal() {
-      document.getElementById("manualModal").classList.add("hidden");
-    }
-
-    function setMMCap(pct) {
-      mmState.capPct = pct;
-      [25, 50, 75, 100].forEach(v => {
-        const el = document.getElementById(`mmCap${v}`);
-        if (el) el.className = (v === pct)
-          ? "py-1 rounded-lg bg-sky-600 text-white font-bold text-[10px]"
-          : "py-1 rounded-lg bg-[#1b222c] text-gray-300 font-bold text-[10px]";
-      });
-      calcManualPreview();
-    }
-
-    function calcManualPreview() {
-      const balText = document.getElementById("balanceText").textContent.replace(/[^0-9.]/g, "");
-      const balance = Number(balText) || 1000.0;
-      const lev = Number(currentSettings.leverage || 5);
-      const slPct = Number(document.getElementById("mmSlPct").value || 1.5);
-      const tpPct = Number(document.getElementById("mmTpPct").value || 3.5);
-      const price = mmState.price;
-
-      const margin = balance * (mmState.capPct / 100);
-      const notional = margin * lev;
-      const riskUsd = notional * (slPct / 100);
-      const rewardUsd = notional * (tpPct / 100);
-
-      document.getElementById("mmMargin").textContent = `$${margin.toFixed(2)} (${mmState.capPct}%)`;
-      document.getElementById("mmNotional").textContent = `$${notional.toFixed(2)} (${lev}x)`;
-
-      if (price > 0) {
-        const slPrice = mmState.side === "LONG" ? price * (1 - slPct / 100) : price * (1 + slPct / 100);
-        const tpPrice = mmState.side === "LONG" ? price * (1 + tpPct / 100) : price * (1 - tpPct / 100);
-        const dec = price >= 1000 ? 2 : (price >= 10 ? 3 : 4);
-        document.getElementById("mmSlPrice").textContent = `$${slPrice.toFixed(dec)} (-$${riskUsd.toFixed(2)})`;
-        document.getElementById("mmTpPrice").textContent = `$${tpPrice.toFixed(dec)} (+$${rewardUsd.toFixed(2)})`;
+      // Open Positions
+      const positions = data.open_positions || {};
+      const posKeys = Object.keys(positions);
+      document.getElementById("openCountBadge").textContent = `${posKeys.length} / 2 ACTIVE`;
+      const posBox = document.getElementById("positionsContainer");
+      if (posKeys.length === 0) {
+        posBox.innerHTML = "No active trades. Bot is scanning v9.3 (4/4 Exact Match)...";
       } else {
-        document.getElementById("mmSlPrice").textContent = `-${slPct}% (-$${riskUsd.toFixed(2)})`;
-        document.getElementById("mmTpPrice").textContent = `+${tpPct}% (+$${rewardUsd.toFixed(2)})`;
+        posBox.innerHTML = posKeys.map((sym) => {
+          const p = positions[sym];
+          const isLong = p.side === "LONG";
+          return `
+            <div class="text-left bg-slate-900 border border-slate-700 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div>
+                <span class="font-bold text-white">${sym}</span>
+                <span class="ml-2 px-2 py-0.5 rounded text-xs font-bold ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${p.side}</span>
+                ${p.be ? '<span class="ml-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-300">BE</span>' : ""}
+              </div>
+              <div class="text-xs text-slate-300 font-mono">
+                Entry: $${Number(p.entry).toFixed(4)} | SL: $${Number(p.sl).toFixed(4)} | TP: $${Number(p.tp).toFixed(4)}
+              </div>
+            </div>`;
+        }).join("");
       }
+
+      // Live v9.3 Radar
+      const radar = data.radar || {};
+      const radarBox = document.getElementById("radarContainer");
+      radarBox.innerHTML = SYMBOLS.map((sym) => {
+        const item = radar[sym];
+        if (!item) {
+          return `
+            <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+              <span class="font-bold text-slate-300">${sym}</span>
+              <span class="text-xs text-slate-500">Scanning next cycle...</span>
+            </div>`;
+        }
+        const c = item.checks || {};
+        const biasColor = item.bias === "BULL" ? "text-emerald-400" : (item.bias === "BEAR" ? "text-rose-400" : "text-slate-400");
+        const matchNum = parseInt(String(item.matched || "0/4").split("/")[0], 10) || 0;
+        const pct = (matchNum / 4) * 100;
+        return `
+          <div class="bg-slate-900/80 border ${item.ready ? "border-emerald-500/60" : "border-slate-800"} rounded-xl p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white">${sym}</span>
+                <span class="text-xs font-bold ${biasColor}">${item.bias}</span>
+                <span class="text-xs font-mono text-slate-400">$${Number(item.price).toFixed(4)}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-slate-400">ADX: <b class="text-slate-200">${item.adx}</b></span>
+                <span class="px-2 py-0.5 rounded-lg text-xs font-bold ${item.ready ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-amber-300"}">
+                  MATCH ${item.matched}
+                </span>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${renderBadge("4H Trend", c["4h"])}
+              ${renderBadge("1H ADX>=18", c["1h_adx"])}
+              ${renderBadge("15m SMC/FVG", c["15m_smc"])}
+              ${renderBadge("5m ST+MACD", c["5m_st_macd"])}
+            </div>
+            <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+              <div class="h-1.5 rounded-full transition-all duration-500 ${item.ready ? "bg-emerald-400" : "bg-amber-400"}" style="width: ${pct}%"></div>
+            </div>
+          </div>`;
+      }).join("");
     }
 
-    async function confirmManualOrder() {
-      const slPct = Number(document.getElementById("mmSlPct").value || 1.5);
-      const tpPct = Number(document.getElementById("mmTpPct").value || 3.5);
-      const btn = document.getElementById("mmConfirmBtn");
-      btn.textContent = "EXECUTING...";
-      btn.disabled = true;
-
+    async function fetchStatus() {
+      if (!baseUrl) return;
       try {
-        await fbPatch("rbxai_bot/manual_order", {
-          symbol: mmState.sym,
-          side: mmState.side,
-          cap_pct: mmState.capPct,
-          sl_pct: slPct,
-          tp_pct: tpPct,
-          status: "PENDING",
-          ts: Date.now()
-        });
-        showToast(`✓ ${mmState.side} ${mmState.sym} (${mmState.capPct}% cap | SL ${slPct}% | TP ${tpPct}%) sent!`);
+        const res = await fetch(`${baseUrl}/status`, { cache: "no-store" });
+        if (!res.ok) throw new Error("Bad response");
+        const data = await res.json();
+        renderDashboard(data);
       } catch (e) {
-        showToast(`Failed to send ${mmState.side} order`, true);
+        connDot.className = "w-2 h-2 rounded-full bg-rose-400";
+        connText.textContent = "Disconnected (Check Render URL)";
       }
-
-      btn.textContent = "CONFIRM TRADE";
-      btn.disabled = false;
-      closeManualModal();
     }
 
-    async function reloadAccount1000() {
-      if (!confirm("మళ్ళీ $1000.00 తో ఫ్రెష్‌గా రీలోడ్ చేయాలా? పాత ట్రేడ్ హిస్టరీ క్లియర్ అవుతుంది.")) return;
-      await Promise.all([
-        fetch(`${FIREBASE_URL}/rbxai_bot/history.json`, { method: "DELETE" }),
-        fbPatch("rbxai_bot/stats", {
-          balance: "$1000.00",
-          pnl: "+$0.00",
-          active_trade: "SCANNING v8.2 PRO...",
-          active_trades: [],
-          win_rate: "0.0%",
-          profit_factor: 0,
-          max_drawdown: "0.0%",
-          wins: 0,
-          losses: 0
-        }),
-        fbPatch("rbxai_bot/settings", { reset_balance: true })
-      ]);
-      latestHistoryItems = [];
-      document.getElementById("historyBody").innerHTML = `<tr><td colspan="5" class="py-4 text-center text-gray-500">No closed trades yet.</td></tr>`;
-      document.getElementById("winRateBadge").textContent = "Win Rate: 0%";
-      document.getElementById("statWinRate").textContent = "0.0%";
-      document.getElementById("statPF").textContent = "0.00";
-      document.getElementById("statDD").textContent = "0.0%";
-      document.getElementById("wlCountBadge").textContent = "W: 0 | L: 0";
-      document.getElementById("usedMarginText").textContent = "$0.00";
-      document.getElementById("availMarginText").textContent = "$1000.00";
-      if (equityChart) {
-        equityChart.data.labels = ["Start"];
-        equityChart.data.datasets[0].data = [START_EQUITY];
-        equityChart.update();
-      }
-      showToast("🔄 $1000.00 కి ఫ్రెష్‌గా రీలోడ్ అయింది!");
-      syncAll();
-    }
-
-    updateSessions();
-    setInterval(updateSessions, 1000);
-    syncAll();
-    setInterval(syncAll, 5000);
-
-    try {
-      initChart();
-    } catch (e) {
-      console.error("Chart error:", e);
-    }
-
-    try {
-      const symSelect = document.getElementById("manualSymbol");
-      if (symSelect) {
-        symSelect.addEventListener("change", (e) => loadLiveChart(e.target.value));
-        loadLiveChart(symSelect.value);
-      }
-    } catch (e) {
-      console.error("TradingView error:", e);
-    }
+    setInterval(fetchStatus, 5000);
+    if (baseUrl) fetchStatus();
   </script>
 </body>
 </html>
+```
