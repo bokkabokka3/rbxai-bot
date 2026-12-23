@@ -1,5 +1,4 @@
-
-
+"""
 RBXAI v9.3 — Final Live/Paper Trading Bot (Single Engine)
 Strategy: 4H Trend (EMA200 + ST) + 1H ADX>=18 + 15m SMC/FVG + 5m ST + MACD
 Pairs: ETHUSDT, SOLUSDT, SUIUSDT, XRPUSDT
