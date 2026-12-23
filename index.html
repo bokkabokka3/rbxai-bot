@@ -36,7 +36,7 @@
       <div>
         <h1 class="text-base font-bold text-white leading-tight">
           RBXAI Crypto
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 ml-1">8.1 PRO</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 ml-1">8.2 PRO</span>
         </h1>
         <div class="flex items-center gap-1.5 text-[11px] text-emerald-400">
           <span id="connDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -63,7 +63,7 @@
       </div>
       <div id="positionsContainer" class="space-y-2.5">
         <div class="subcard p-4 text-center text-xs text-gray-400">
-          No active trades. Bot is scanning v8.1 setups...
+          No active trades. Bot is scanning v8.2 setups...
         </div>
       </div>
     </section>
@@ -117,11 +117,11 @@
       </div>
       <div class="subcard px-3 py-2 flex items-center justify-between text-xs">
         <span class="text-gray-400">Active Status:</span>
-        <span id="activeTradeText" class="font-bold text-amber-400">SCANNING v8.1 PRO...</span>
+        <span id="activeTradeText" class="font-bold text-amber-400">SCANNING v8.2 PRO...</span>
       </div>
     </section>
 
-    <!-- STRATEGY ANALYTICS (v8.1 PRO) -->
+    <!-- STRATEGY ANALYTICS (v8.2 PRO) -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between">
         <h2 class="text-xs font-bold tracking-wider uppercase text-emerald-400">📊 Strategy Analytics</h2>
@@ -430,7 +430,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `RBXAI_v81_Trade_Stats_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `RBXAI_v82_Trade_Stats_${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -472,10 +472,10 @@
       asian.className = `text-xs font-bold mt-0.5 ${asianOpen ? "text-emerald-400" : "text-gray-500"}`;
 
       london.textContent = lonKZ ? "🔥 KILL-ZONE" : (londonOpen ? "OPEN" : "CLOSED");
-      london.className = `text-xs font-bold mt-0.5 ${lonKZ ? "text-amber-400" : (londonOpen ? "text-emerald-400" : "text-gray-500")}`;
+      london.className = `text-xs font-bold mt-0.5 ${lonKZ ? "text-amber-400" : (londonOpen ? "text-emerald-400" : "text-gray-500"}`;
 
       ny.textContent = nyKZ ? "🔥 KILL-ZONE" : (nyOpen ? "OPEN" : "CLOSED");
-      ny.className = `text-xs font-bold mt-0.5 ${nyKZ ? "text-amber-400" : (nyOpen ? "text-emerald-400" : "text-gray-500")}`;
+      ny.className = `text-xs font-bold mt-0.5 ${nyKZ ? "text-amber-400" : (nyOpen ? "text-emerald-400" : "text-gray-500"}`;
     }
 
     function initChart() {
@@ -540,7 +540,7 @@
       const badge = document.getElementById("openCountBadge");
       if (!Array.isArray(trades) || trades.length === 0) {
         badge.textContent = "0 / 2 ACTIVE";
-        container.innerHTML = `<div class="subcard p-4 text-center text-xs text-gray-400">No active trades. Bot is scanning v8.1 setups...</div>`;
+        container.innerHTML = `<div class="subcard p-4 text-center text-xs text-gray-400">No active trades. Bot is scanning v8.2 setups...</div>`;
         return;
       }
 
@@ -732,7 +732,7 @@
           pnlEl.textContent = pnlVal;
           pnlEl.className = `text-xl font-extrabold mt-1 ${String(pnlVal).includes("-") ? "text-rose-400" : "text-emerald-400"}`;
 
-          const activeText = stats.active_trade || "SCANNING v8.1 PRO...";
+          const activeText = stats.active_trade || "SCANNING v8.2 PRO...";
           const activeEl = document.getElementById("activeTradeText");
           activeEl.textContent = activeText;
           if (activeText.includes("CONSEC LOSS REST") || activeText.includes("DAILY LOSS PAUSE")) {
@@ -901,7 +901,7 @@
         fbPatch("rbxai_bot/stats", {
           balance: "$1000.00",
           pnl: "+$0.00",
-          active_trade: "SCANNING v8.1 PRO...",
+          active_trade: "SCANNING v8.2 PRO...",
           active_trades: [],
           win_rate: "0.0%",
           profit_factor: 0,
