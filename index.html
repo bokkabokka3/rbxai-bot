@@ -115,6 +115,17 @@
           <div id="pnlText" class="text-xl font-extrabold text-emerald-400 mt-1">+$0.00</div>
         </div>
       </div>
+      <!-- USED & AVAILABLE MARGIN -->
+      <div class="grid grid-cols-2 gap-3">
+        <div class="subcard p-2.5">
+          <div class="text-[10px] text-gray-400">Used Margin</div>
+          <div id="usedMarginText" class="text-sm font-extrabold text-amber-400 mt-0.5">$0.00</div>
+        </div>
+        <div class="subcard p-2.5">
+          <div class="text-[10px] text-gray-400">Available Margin</div>
+          <div id="availMarginText" class="text-sm font-extrabold text-sky-400 mt-0.5">$1000.00</div>
+        </div>
+      </div>
       <div class="subcard px-3 py-2 flex items-center justify-between text-xs">
         <span class="text-gray-400">Active Status:</span>
         <span id="activeTradeText" class="font-bold text-amber-400">SCANNING v8.2 PRO...</span>
@@ -759,6 +770,30 @@
 
           document.getElementById("lastLogText").textContent = stats.last_log || "Running...";
           renderPositions(stats.active_trades || []);
+
+          // Used Margin & Available Margin calculation (50%-50% default per active slot)
+          const balNum = parseFloat(String(stats.balance || "1000").replace(/[^0-9.-]/g, "")) || 1000;
+          const tradesArr = Array.isArray(stats.active_trades) ? stats.active_trades : [];
+          let usedMargin = 0;
+
+          tradesArr.forEach(t => {
+            if (t.margin !== undefined && Number(t.margin) > 0) {
+              usedMargin += Number(t.margin);
+            } else if (t.cap_pct !== undefined && Number(t.cap_pct) > 0) {
+              usedMargin += (balNum * (Number(t.cap_pct) / 100));
+            } else {
+              usedMargin += (balNum * 0.50);
+            }
+          });
+
+          if (usedMargin > balNum) usedMargin = balNum;
+          const availMargin = Math.max(0, balNum - usedMargin);
+
+          const usedEl = document.getElementById("usedMarginText");
+          const availEl = document.getElementById("availMarginText");
+          if (usedEl) usedEl.textContent = `$${usedMargin.toFixed(2)}`;
+          if (availEl) availEl.textContent = `$${availMargin.toFixed(2)}`;
+
           renderRadar(stats.radar || {});
         }
 
@@ -916,6 +951,8 @@
       document.getElementById("statPF").textContent = "0.00";
       document.getElementById("statDD").textContent = "0.0%";
       document.getElementById("wlCountBadge").textContent = "W: 0 | L: 0";
+      document.getElementById("usedMarginText").textContent = "$0.00";
+      document.getElementById("availMarginText").textContent = "$1000.00";
       if (equityChart) {
         equityChart.data.labels = ["Start"];
         equityChart.data.datasets[0].data = [START_EQUITY];
