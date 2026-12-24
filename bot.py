@@ -30,6 +30,8 @@ BE_TRIGGER_R = 2.0           # Move SL to Entry at +2R
 
 SESSION = requests.Session()
 RADAR_DATA = {}
+LIVE_PRICES = {}
+LAST_SCAN_MS = 0
 
 
 # ==================== RENDER PORT HANDLER ====================
@@ -41,11 +43,28 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             state = load_state()
+            # Calculate live unrealized PnL for open positions
+            open_pos = {}
+            total_unrealized = 0.0
+            for sym, pos in state.get("positions", {}).items():
+                cur_p = LIVE_PRICES.get(sym, pos["entry"])
+                move = (cur_p - pos["entry"]) / pos["entry"] if pos["side"] == "LONG" else (pos["entry"] - cur_p) / pos["entry"]
+                upnl = (pos["margin"] * LEVERAGE * move) - pos["fee"]
+                total_unrealized += upnl
+                open_pos[sym] = {
+                    **pos,
+                    "live_price": round(cur_p, 4),
+                    "unrealized_pnl": round(upnl, 2),
+                    "move_pct": round(move * 100.0, 2),
+                }
             payload = {
                 "version": "9.3",
+                "scan_ms": LAST_SCAN_MS,
                 "equity": round(state["equity"], 2),
-                "open_positions": state["positions"],
+                "unrealized_pnl": round(total_unrealized, 2),
+                "open_positions": open_pos,
                 "stats": state["stats"],
+                "history": state.get("history", [])[-20:],
                 "radar": RADAR_DATA,
             }
             self.wfile.write(json.dumps(payload).encode("utf-8"))
@@ -70,7 +89,9 @@ def load_state():
     if os.path.exists(STATE_FILE):
         try:
             with open(STATE_FILE, "r") as f:
-                return json.load(f)
+                data = json.load(f)
+                data.setdefault("history", [])
+                return data
         except Exception:
             pass
     return {
@@ -80,6 +101,7 @@ def load_state():
         "cooldowns": {},
         "last_candle_ts": {},
         "stats": {"wins": 0, "losses": 0, "pnl": 0.0},
+        "history": [],
     }
 
 
@@ -202,6 +224,7 @@ def check_symbol(sym, state):
         return
 
     p = float(k5[-1][4])
+    LIVE_PRICES[sym] = p
     pos = state["positions"].get(sym)
 
     # 1. Manage Open Position
@@ -233,6 +256,16 @@ def check_symbol(sym, state):
                 f"[{now_str()}] [CLOSE-{reason}] {sym} {pos['side']} Exit:{p:.4f} PnL:${pnl:+.2f} | Eq:${state['equity']:.2f}",
                 flush=True,
             )
+            state.setdefault("history", []).append({
+                "symbol": sym,
+                "side": pos["side"],
+                "entry": round(pos["entry"], 4),
+                "exit": round(p, 4),
+                "reason": reason,
+                "pnl": round(pnl, 2),
+                "closed_at": now_str(),
+            })
+            state["history"] = state["history"][-50:]
             del state["positions"][sym]
             state["cooldowns"][sym] = now_ts + COOLDOWN_SEC
             save_state(state)
@@ -354,6 +387,7 @@ def check_symbol(sym, state):
 
 
 def main():
+    global LAST_SCAN_MS
     # Start lightweight HTTP server so Render detects open port cleanly
     threading.Thread(target=start_health_server, daemon=True).start()
 
@@ -364,8 +398,10 @@ def main():
     print("=" * 64, flush=True)
     while True:
         try:
+            t0 = time.time()
             for s in SYMBOLS:
                 check_symbol(s, state)
+            LAST_SCAN_MS = int((time.time() - t0) * 1000)
         except Exception as e:
             print(f"[LOOP ERR] {e}", flush=True)
         time.sleep(POLL_INTERVAL_SEC)
