@@ -1,4 +1,4 @@
-```html
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -33,6 +33,7 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
+        <span id="speedBadge" class="px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">⚡ -- ms</span>
         <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PAPER</span>
         <span id="utcClock" class="px-3 py-1 rounded-full text-xs font-mono bg-slate-800 text-slate-300 border border-slate-700">--:--:-- UTC</span>
       </div>
@@ -51,24 +52,24 @@
     <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
       <div class="flex items-center justify-between">
         <h2 class="text-xs font-bold tracking-wider uppercase text-slate-400">Virtual Account (v9.3 Single Engine)</h2>
-        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">ACTIVE</span>
+    <!-- Live Market Sessions Map -->
+    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-bold tracking-wider uppercase text-slate-400">🌍 Live Market Sessions & Server Speed</h2>
+        <span id="apiPingVal" class="text-[11px] font-mono text-sky-400">API Ping: -- ms</span>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
-          <div class="text-[11px] text-slate-400">Virtual Balance</div>
-          <div id="equityVal" class="text-lg font-extrabold text-white mt-0.5">$1000.00</div>
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div id="sessAsia" class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase font-bold">Asian</div>
+          <div class="text-xs font-extrabold mt-0.5 text-slate-500">CLOSED</div>
         </div>
-        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
-          <div class="text-[11px] text-slate-400">Net PnL</div>
-          <div id="pnlVal" class="text-lg font-extrabold text-emerald-400 mt-0.5">+$0.00</div>
+        <div id="sessLondon" class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase font-bold">London</div>
+          <div class="text-xs font-extrabold mt-0.5 text-slate-500">CLOSED</div>
         </div>
-        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
-          <div class="text-[11px] text-slate-400">Wins / Losses</div>
-          <div id="wlVal" class="text-lg font-extrabold text-sky-400 mt-0.5">0 / 0</div>
-        </div>
-        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
-          <div class="text-[11px] text-slate-400">Risk / Target</div>
-          <div class="text-lg font-extrabold text-amber-300 mt-0.5">0.5% / 2.5%</div>
+        <div id="sessNY" class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase font-bold">New York</div>
+          <div class="text-xs font-extrabold mt-0.5 text-slate-500">CLOSED</div>
         </div>
       </div>
     </section>
@@ -97,6 +98,17 @@
       </div>
     </section>
 
+    <!-- Recent Trade History -->
+    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-200">📜 RECENT TRADE HISTORY</h2>
+        <span id="histCount" class="text-xs text-slate-400">0 Trades</span>
+      </div>
+      <div id="historyContainer" class="text-center py-4 text-xs text-slate-500 bg-slate-900/50 border border-slate-800 rounded-xl">
+        No closed trades yet.
+      </div>
+    </section>
+
   </div>
 
   <script>
@@ -119,21 +131,34 @@
 
     function updateClock() {
       const now = new Date();
-      const hh = String(now.getUTCHours()).padStart(2, "0");
+      const h = now.getUTCHours();
+      const hh = String(h).padStart(2, "0");
       const mm = String(now.getUTCMinutes()).padStart(2, "0");
       const ss = String(now.getUTCSeconds()).padStart(2, "0");
       document.getElementById("utcClock").textContent = `${hh}:${mm}:${ss} UTC`;
+
+      const setSess = (id, open) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const st = el.querySelector("div:last-child");
+        st.textContent = open ? "OPEN" : "CLOSED";
+        st.className = `text-xs font-extrabold mt-0.5 ${open ? "text-emerald-400" : "text-slate-500"}`;
+      };
+      setSess("sessAsia", h >= 0 && h < 9);
+      setSess("sessLondon", h >= 7 && h < 16);
+      setSess("sessNY", h >= 13 && h < 22);
     }
     setInterval(updateClock, 1000);
     updateClock();
-
-    function renderBadge(label, ok) {
-      return `<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${ok ? "badge-ok" : "badge-no"}">${ok ? "✓" : "•"} ${label}</span>`;
-    }
-
-    function renderDashboard(data) {
+    function renderDashboard(data, apiPingMs) {
       connDot.className = "w-2 h-2 rounded-full bg-emerald-400";
       connText.textContent = "Live Connected (v9.3)";
+
+      const scanMs = Number(data.scan_ms || 0);
+      document.getElementById("speedBadge").textContent = `⚡ ${scanMs > 0 ? (scanMs / 1000).toFixed(2) + "s" : "--"}`;
+      if (apiPingMs !== undefined) {
+        document.getElementById("apiPingVal").textContent = `API Ping: ${apiPingMs} ms`;
+      }
 
       const eq = Number(data.equity || 1000);
       const stats = data.stats || { wins: 0, losses: 0, pnl: 0 };
@@ -156,15 +181,24 @@
         posBox.innerHTML = posKeys.map((sym) => {
           const p = positions[sym];
           const isLong = p.side === "LONG";
+          const upnl = Number(p.unrealized_pnl || 0);
+          const mv = Number(p.move_pct || 0);
+          const liveP = Number(p.live_price || p.entry);
+          const upnlCls = upnl >= 0 ? "text-emerald-400" : "text-rose-400";
           return `
-            <div class="text-left bg-slate-900 border border-slate-700 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div>
-                <span class="font-bold text-white">${sym}</span>
-                <span class="ml-2 px-2 py-0.5 rounded text-xs font-bold ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${p.side}</span>
-                ${p.be ? '<span class="ml-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-300">BE</span>' : ""}
+            <div class="text-left bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-1.5 mb-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span class="font-bold text-white">${sym}</span>
+                  <span class="ml-2 px-2 py-0.5 rounded text-xs font-bold ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${p.side}</span>
+                  ${p.be ? '<span class="ml-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-300">BE</span>' : ""}
+                </div>
+                <div class="text-xs font-mono font-bold ${upnlCls}">
+                  Live PnL: ${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)} (${mv >= 0 ? "+" : ""}${mv.toFixed(2)}%)
+                </div>
               </div>
               <div class="text-xs text-slate-300 font-mono">
-                Entry: $${Number(p.entry).toFixed(4)} | SL: $${Number(p.sl).toFixed(4)} | TP: $${Number(p.tp).toFixed(4)}
+                Entry: $${Number(p.entry).toFixed(4)} | Now: $${liveP.toFixed(4)} | SL: $${Number(p.sl).toFixed(4)} | TP: $${Number(p.tp).toFixed(4)}
               </div>
             </div>`;
         }).join("");
@@ -212,15 +246,39 @@
             </div>
           </div>`;
       }).join("");
+
+      // Trade History
+      const hist = (data.history || []).slice().reverse();
+      document.getElementById("histCount").textContent = `${hist.length} Trades`;
+      const histBox = document.getElementById("historyContainer");
+      if (hist.length === 0) {
+        histBox.innerHTML = "No closed trades yet.";
+      } else {
+        histBox.innerHTML = hist.map((t) => {
+          const hpnl = Number(t.pnl || 0);
+          return `
+            <div class="flex flex-wrap items-center justify-between gap-2 text-left bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 mb-2 text-xs">
+              <div>
+                <span class="font-bold text-white">${t.symbol}</span>
+                <span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${t.side} · ${t.reason}</span>
+              </div>
+              <div class="font-mono font-bold ${hpnl >= 0 ? "text-emerald-400" : "text-rose-400"}">
+                ${hpnl >= 0 ? "+" : ""}$${hpnl.toFixed(2)}
+              </div>
+            </div>`;
+        }).join("");
+      }
     }
 
     async function fetchStatus() {
       if (!baseUrl) return;
       try {
+        const t0 = performance.now();
         const res = await fetch(`${baseUrl}/status`, { cache: "no-store" });
+        const apiPing = Math.round(performance.now() - t0);
         if (!res.ok) throw new Error("Bad response");
         const data = await res.json();
-        renderDashboard(data);
+        renderDashboard(data, apiPing);
       } catch (e) {
         connDot.className = "w-2 h-2 rounded-full bg-rose-400";
         connText.textContent = "Disconnected (Check Render URL)";
@@ -232,4 +290,3 @@
   </script>
 </body>
 </html>
-```
