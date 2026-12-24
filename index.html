@@ -94,9 +94,12 @@
       <!-- SLIDE 1: ACCOUNT & OPEN TRADES -->
       <section class="slide">
         <div class="card p-3.5 space-y-3">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <span class="text-[10px] font-bold tracking-wider uppercase text-slate-400">Virtual Account (v9.3)</span>
-            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PAPER · ACTIVE</span>
+            <div class="flex items-center gap-1.5">
+              <button onclick="resetAccount()" class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 active:scale-95">↺ Reset $1000</button>
+              <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PAPER · ACTIVE</span>
+            </div>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
             <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3">
@@ -165,9 +168,12 @@
         </div>
 
         <div class="card p-3.5 space-y-2.5 flex-1">
-          <div class="flex items-center justify-between">
-            <h2 class="text-xs font-bold text-slate-200">📜 RECENT TRADE HISTORY</h2>
-            <span id="histCount" class="text-[10px] text-slate-400">0 Trades</span>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-xs font-bold text-slate-200">📜 TRADE HISTORY</h2>
+            <div class="flex items-center gap-2">
+              <span id="histCount" class="text-[10px] text-slate-400">0 Trades</span>
+              <button onclick="downloadHistoryCSV()" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40 active:scale-95">⬇ CSV</button>
+            </div>
           </div>
           <div id="historyContainer" class="text-center py-6 text-xs text-slate-500 bg-slate-900/50 border border-slate-800/80 rounded-xl">
             No closed trades yet.
@@ -198,10 +204,52 @@
   <script>
     const SYMBOLS = ["ETHUSDT", "SOLUSDT", "SUIUSDT", "XRPUSDT"];
     const baseUrl = "https://rbxai-bot-1.onrender.com";
+    const HIST_KEY = "rbxai_v93_history_backup";
+    let CACHED_HISTORY = [];
+    try {
+      CACHED_HISTORY = JSON.parse(localStorage.getItem(HIST_KEY) || "[]");
+    } catch (e) { CACHED_HISTORY = []; }
+
     const track = document.getElementById("swipeTrack");
     const navBtns = document.querySelectorAll(".nav-btn");
     const connDot = document.getElementById("connDot");
     const connText = document.getElementById("connText");
+
+    function mergeHistory(serverHist) {
+      const map = new Map();
+      [...CACHED_HISTORY, ...(serverHist || [])].forEach((t) => {
+        const id = `${t.symbol}|${t.side}|${t.closed_at}|${t.exit}`;
+        map.set(id, t);
+      });
+      CACHED_HISTORY = Array.from(map.values());
+      try { localStorage.setItem(HIST_KEY, JSON.stringify(CACHED_HISTORY)); } catch (e) {}
+      return CACHED_HISTORY;
+    }
+
+    function downloadHistoryCSV() {
+      if (!CACHED_HISTORY.length) return;
+      const rows = [["Symbol", "Side", "Entry", "Exit", "Reason", "PnL", "Closed At"]];
+      CACHED_HISTORY.forEach((t) => {
+        rows.push([t.symbol, t.side, t.entry, t.exit, t.reason, t.pnl, `"${t.closed_at || ""}"`]);
+      });
+      const csv = rows.map((r) => r.join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `rbxai_v93_history_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    async function resetAccount() {
+      try {
+        const res = await fetch(`${baseUrl}/reset`, { cache: "no-store" });
+        if (res.ok) fetchStatus();
+      } catch (e) {}
+    }
 
     function goSlide(idx) {
       track.scrollTo({ left: idx * track.clientWidth, behavior: "smooth" });
@@ -337,8 +385,8 @@
           </div>`;
       }).join("");
 
-      // History
-      const hist = (data.history || []).slice().reverse();
+      // History (permanently merged with localStorage backup)
+      const hist = mergeHistory(data.history || []).slice().reverse();
       document.getElementById("histCount").textContent = `${hist.length} Trades`;
       const histBox = document.getElementById("historyContainer");
       if (hist.length === 0) {
