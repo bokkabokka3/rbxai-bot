@@ -64,10 +64,24 @@ class HealthHandler(BaseHTTPRequestHandler):
                 "unrealized_pnl": round(total_unrealized, 2),
                 "open_positions": open_pos,
                 "stats": state["stats"],
-                "history": state.get("history", [])[-20:],
+                "history": state.get("history", []),
                 "radar": RADAR_DATA,
             }
             self.wfile.write(json.dumps(payload).encode("utf-8"))
+        elif self.path == "/reset":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            state = load_state()
+            state["equity"] = START_EQUITY
+            state["peak_equity"] = START_EQUITY
+            state["positions"] = {}
+            state["cooldowns"] = {}
+            state["stats"] = {"wins": 0, "losses": 0, "pnl": 0.0}
+            # Preserve trade history permanently on reset
+            save_state(state)
+            self.wfile.write(json.dumps({"ok": True, "equity": START_EQUITY}).encode("utf-8"))
         else:
             self.send_response(200)
             self.end_headers()
@@ -265,7 +279,6 @@ def check_symbol(sym, state):
                 "pnl": round(pnl, 2),
                 "closed_at": now_str(),
             })
-            state["history"] = state["history"][-50:]
             del state["positions"][sym]
             state["cooldowns"][sym] = now_ts + COOLDOWN_SEC
             save_state(state)
