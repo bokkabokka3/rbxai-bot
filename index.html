@@ -3,130 +3,218 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RBXAI Crypto v9.3 — Live Radar Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RBXAI Crypto v9.3 — Mobile App</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Inter', sans-serif; background-color: #0b1120; color: #f8fafc; }
-    .card { background: #111827; border: 1px solid #1f2937; }
-    .badge-ok { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
-    .badge-no { background: rgba(100, 116, 139, 0.15); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.25); }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      height: 100%; width: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: #070b14;
+      color: #f8fafc;
+    }
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      background: #0b1120;
+    }
+    .swipe-track {
+      display: flex;
+      flex: 1;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scroll-snap-type: x mandatory;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .swipe-track::-webkit-scrollbar { display: none; }
+    .slide {
+      flex: 0 0 100%;
+      width: 100%;
+      height: 100%;
+      scroll-snap-align: start;
+      overflow-y: auto;
+      padding: 12px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #1e293b;
+      border-radius: 16px;
+    }
+    .badge-ok { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .badge-no { background: rgba(100, 116, 139, 0.12); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.25); }
+    .nav-btn.active { color: #38bdf8; }
+    .nav-btn.active .nav-dot { opacity: 1; transform: scaleX(1); }
+    .nav-dot {
+      width: 24px; height: 3px; border-radius: 99px;
+      background: #38bdf8; opacity: 0; transform: scaleX(0.3);
+      transition: all 0.2s ease;
+    }
   </style>
 </head>
-<body class="min-h-screen antialiased pb-12">
-  <div class="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+<body>
+  <div class="app-shell">
 
-    <!-- Header -->
-    <header class="card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-lg">
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-extrabold text-lg">R</div>
+    <!-- Fixed Compact Header -->
+    <header class="px-3.5 py-2.5 bg-[#0e1526] border-b border-slate-800/80 flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-extrabold text-sm">R</div>
         <div>
-          <div class="flex items-center gap-2">
-            <h1 class="font-bold text-lg text-white">RBXAI Crypto</h1>
-            <span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">9.3 PRO</span>
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-bold text-sm text-white leading-none">RBXAI Crypto</h1>
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">9.3 PRO</span>
           </div>
-          <div class="flex items-center gap-1.5 text-xs text-slate-400">
-            <span id="connDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-            <span id="connText">Waiting for API...</span>
+          <div class="flex items-center gap-1.5 text-[10px] text-slate-400 mt-0.5">
+            <span id="connDot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="connText">Connecting...</span>
           </div>
         </div>
       </div>
-      <div class="flex items-center gap-2">
-        <span id="speedBadge" class="px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">⚡ -- ms</span>
-        <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PAPER</span>
-        <span id="utcClock" class="px-3 py-1 rounded-full text-xs font-mono bg-slate-800 text-slate-300 border border-slate-700">--:--:-- UTC</span>
+      <div class="flex items-center gap-1.5">
+        <span id="speedBadge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">⚡ --</span>
+        <span id="utcClock" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">--:--</span>
       </div>
     </header>
 
-    <!-- Render API URL Settings -->
-    <section class="card rounded-2xl p-3 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
-      <input id="apiUrlInput" type="text" placeholder="Paste your Render URL (e.g. https://your-bot.onrender.com)"
-        class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500" />
-      <button id="saveUrlBtn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">
-        Connect Live
+    <!-- Horizontal Swipe Track (3 Full-Screen Slides) -->
+    <main id="swipeTrack" class="swipe-track">
+
+      <!-- SLIDE 1: ACCOUNT & OPEN TRADES -->
+      <section class="slide">
+        <div class="card p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold tracking-wider uppercase text-slate-400">Virtual Account (v9.3)</span>
+            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PAPER · ACTIVE</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3">
+              <div class="text-[10px] text-slate-400">Virtual Balance</div>
+              <div id="equityVal" class="text-xl font-extrabold text-white mt-0.5">$1000.00</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3">
+              <div class="text-[10px] text-slate-400">Net PnL</div>
+              <div id="pnlVal" class="text-xl font-extrabold text-emerald-400 mt-0.5">+$0.00</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Wins / Losses</div>
+              <div id="wlVal" class="text-sm font-extrabold text-sky-300 mt-0.5">0 / 0</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-400">Risk / Target</div>
+              <div class="text-sm font-extrabold text-amber-300 mt-0.5">0.5% / 2.5%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-3.5 space-y-2.5 flex-1">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold text-amber-300">⚡ OPEN POSITIONS (BE @ 2.0R)</h2>
+            <span id="openCountBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">0 / 2</span>
+          </div>
+          <div id="positionsContainer" class="text-center py-8 text-xs text-slate-500 bg-slate-900/50 border border-slate-800/80 rounded-xl">
+            No active trades. Scanning v9.3 (4/4 Match)...
+          </div>
+        </div>
+        <div class="text-center text-[10px] text-slate-500">← Swipe left for Live Radar →</div>
+      </section>
+
+      <!-- SLIDE 2: LIVE 4/4 RADAR -->
+      <section class="slide">
+        <div class="flex items-center justify-between px-0.5">
+          <h2 class="text-xs font-bold text-purple-300">🎯 LIVE v9.3 RADAR (4/4 EXACT)</h2>
+          <span class="text-[10px] text-slate-400">Trigger: <b class="text-emerald-400">100%</b></span>
+        </div>
+        <div id="radarContainer" class="space-y-2.5">
+          <div class="card p-6 text-center text-xs text-slate-500">Loading live radar data...</div>
+        </div>
+      </section>
+
+      <!-- SLIDE 3: SESSIONS, SPEED & HISTORY -->
+      <section class="slide">
+        <div class="card p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-[11px] font-bold uppercase tracking-wider text-slate-300">🌍 Market Sessions & Speed</h2>
+            <span id="apiPingVal" class="text-[10px] font-mono text-sky-400">Ping: -- ms</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div id="sessAsia" class="bg-slate-900/90 border border-slate-800 rounded-xl p-2">
+              <div class="text-[9px] text-slate-400 uppercase font-bold">Asian</div>
+              <div class="text-[11px] font-extrabold mt-0.5 text-slate-500">CLOSED</div>
+            </div>
+            <div id="sessLondon" class="bg-slate-900/90 border border-slate-800 rounded-xl p-2">
+              <div class="text-[9px] text-slate-400 uppercase font-bold">London</div>
+              <div class="text-[11px] font-extrabold mt-0.5 text-slate-500">CLOSED</div>
+            </div>
+            <div id="sessNY" class="bg-slate-900/90 border border-slate-800 rounded-xl p-2">
+              <div class="text-[9px] text-slate-400 uppercase font-bold">New York</div>
+              <div class="text-[11px] font-extrabold mt-0.5 text-slate-500">CLOSED</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-3.5 space-y-2.5 flex-1">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold text-slate-200">📜 RECENT TRADE HISTORY</h2>
+            <span id="histCount" class="text-[10px] text-slate-400">0 Trades</span>
+          </div>
+          <div id="historyContainer" class="text-center py-6 text-xs text-slate-500 bg-slate-900/50 border border-slate-800/80 rounded-xl">
+            No closed trades yet.
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom App Navigation Bar -->
+    <nav class="grid grid-cols-3 bg-[#0e1526] border-t border-slate-800/80 shrink-0">
+      <button onclick="goSlide(0)" class="nav-btn active py-2.5 flex flex-col items-center gap-1 text-[11px] font-semibold text-slate-400">
+        <span>💰 Account</span>
+        <span class="nav-dot"></span>
       </button>
-    </section>
-
-    <!-- Virtual Account Stats -->
-    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-slate-400">Virtual Account (v9.3 Single Engine)</h2>
-    <!-- Live Market Sessions Map -->
-    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-bold tracking-wider uppercase text-slate-400">🌍 Live Market Sessions & Server Speed</h2>
-        <span id="apiPingVal" class="text-[11px] font-mono text-sky-400">API Ping: -- ms</span>
-      </div>
-      <div class="grid grid-cols-3 gap-2 text-center">
-        <div id="sessAsia" class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
-          <div class="text-[10px] text-slate-400 uppercase font-bold">Asian</div>
-          <div class="text-xs font-extrabold mt-0.5 text-slate-500">CLOSED</div>
-        </div>
-        <div id="sessLondon" class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
-          <div class="text-[10px] text-slate-400 uppercase font-bold">London</div>
-          <div class="text-xs font-extrabold mt-0.5 text-slate-500">CLOSED</div>
-        </div>
-        <div id="sessNY" class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
-          <div class="text-[10px] text-slate-400 uppercase font-bold">New York</div>
-          <div class="text-xs font-extrabold mt-0.5 text-slate-500">CLOSED</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Live Open Positions -->
-    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-bold text-amber-300">⚡ LIVE OPEN POSITIONS (BE @ 2.0R)</h2>
-        <span id="openCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">0 / 2 ACTIVE</span>
-      </div>
-      <div id="positionsContainer" class="text-center py-6 text-sm text-slate-500 bg-slate-900/50 border border-slate-800 rounded-xl">
-        No active trades. Bot is scanning v9.3 (4/4 Exact Match)...
-      </div>
-    </section>
-
-    <!-- Live v9.3 4/4 Exact Match Radar -->
-    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
-      <div class="flex items-center justify-between flex-wrap gap-2">
-        <h2 class="text-sm font-bold text-purple-300">🎯 LIVE v9.3 RADAR (4-STEP SCANNER)</h2>
-        <span class="text-xs font-semibold text-slate-400">Trigger: <span class="text-emerald-400">4 / 4 (100% Match)</span></span>
-      </div>
-      <div id="radarContainer" class="space-y-3">
-        <div class="text-center py-6 text-sm text-slate-500 bg-slate-900/50 border border-slate-800 rounded-xl">
-          Connect your Render URL above to view live radar data.
-        </div>
-      </div>
-    </section>
-
-    <!-- Recent Trade History -->
-    <section class="card rounded-2xl p-4 space-y-3 shadow-lg">
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-bold text-slate-200">📜 RECENT TRADE HISTORY</h2>
-        <span id="histCount" class="text-xs text-slate-400">0 Trades</span>
-      </div>
-      <div id="historyContainer" class="text-center py-4 text-xs text-slate-500 bg-slate-900/50 border border-slate-800 rounded-xl">
-        No closed trades yet.
-      </div>
-    </section>
+      <button onclick="goSlide(1)" class="nav-btn py-2.5 flex flex-col items-center gap-1 text-[11px] font-semibold text-slate-400">
+        <span>🎯 Radar</span>
+        <span class="nav-dot"></span>
+      </button>
+      <button onclick="goSlide(2)" class="nav-btn py-2.5 flex flex-col items-center gap-1 text-[11px] font-semibold text-slate-400">
+        <span>🌍 History</span>
+        <span class="nav-dot"></span>
+      </button>
+    </nav>
 
   </div>
 
   <script>
     const SYMBOLS = ["ETHUSDT", "SOLUSDT", "SUIUSDT", "XRPUSDT"];
-    const apiInput = document.getElementById("apiUrlInput");
-    const saveBtn = document.getElementById("saveUrlBtn");
+    const baseUrl = "https://rbxai-bot-1.onrender.com";
+    const track = document.getElementById("swipeTrack");
+    const navBtns = document.querySelectorAll(".nav-btn");
     const connDot = document.getElementById("connDot");
     const connText = document.getElementById("connText");
 
-    let baseUrl = localStorage.getItem("rbxai_v93_url") || "";
-    apiInput.value = baseUrl;
+    function goSlide(idx) {
+      track.scrollTo({ left: idx * track.clientWidth, behavior: "smooth" });
+      updateActiveNav(idx);
+    }
 
-    saveBtn.addEventListener("click", () => {
-      const cleaned = apiInput.value.trim().replace(/\/+$/, "");
-      if (!cleaned) return;
-      baseUrl = cleaned;
-      localStorage.setItem("rbxai_v93_url", baseUrl);
-      fetchStatus();
+    function updateActiveNav(idx) {
+      navBtns.forEach((b, i) => b.classList.toggle("active", i === idx));
+    }
+
+    track.addEventListener("scroll", () => {
+      const idx = Math.round(track.scrollLeft / (track.clientWidth || 1));
+      updateActiveNav(idx);
     });
 
     function updateClock() {
@@ -134,15 +222,14 @@
       const h = now.getUTCHours();
       const hh = String(h).padStart(2, "0");
       const mm = String(now.getUTCMinutes()).padStart(2, "0");
-      const ss = String(now.getUTCSeconds()).padStart(2, "0");
-      document.getElementById("utcClock").textContent = `${hh}:${mm}:${ss} UTC`;
+      document.getElementById("utcClock").textContent = `${hh}:${mm} UTC`;
 
       const setSess = (id, open) => {
         const el = document.getElementById(id);
         if (!el) return;
         const st = el.querySelector("div:last-child");
         st.textContent = open ? "OPEN" : "CLOSED";
-        st.className = `text-xs font-extrabold mt-0.5 ${open ? "text-emerald-400" : "text-slate-500"}`;
+        st.className = `text-[11px] font-extrabold mt-0.5 ${open ? "text-emerald-400" : "text-slate-500"}`;
       };
       setSess("sessAsia", h >= 0 && h < 9);
       setSess("sessLondon", h >= 7 && h < 16);
@@ -150,14 +237,19 @@
     }
     setInterval(updateClock, 1000);
     updateClock();
+
+    function renderBadge(label, ok) {
+      return `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold ${ok ? "badge-ok" : "badge-no"}">${ok ? "✓" : "•"} ${label}</span>`;
+    }
+
     function renderDashboard(data, apiPingMs) {
-      connDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+      connDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400";
       connText.textContent = "Live Connected (v9.3)";
 
       const scanMs = Number(data.scan_ms || 0);
       document.getElementById("speedBadge").textContent = `⚡ ${scanMs > 0 ? (scanMs / 1000).toFixed(2) + "s" : "--"}`;
       if (apiPingMs !== undefined) {
-        document.getElementById("apiPingVal").textContent = `API Ping: ${apiPingMs} ms`;
+        document.getElementById("apiPingVal").textContent = `Ping: ${apiPingMs} ms`;
       }
 
       const eq = Number(data.equity || 1000);
@@ -167,16 +259,16 @@
       document.getElementById("equityVal").textContent = `$${eq.toFixed(2)}`;
       const pnlEl = document.getElementById("pnlVal");
       pnlEl.textContent = `${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`;
-      pnlEl.className = `text-lg font-extrabold mt-0.5 ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`;
+      pnlEl.className = `text-xl font-extrabold mt-0.5 ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`;
       document.getElementById("wlVal").textContent = `${stats.wins || 0} / ${stats.losses || 0}`;
 
       // Open Positions
       const positions = data.open_positions || {};
       const posKeys = Object.keys(positions);
-      document.getElementById("openCountBadge").textContent = `${posKeys.length} / 2 ACTIVE`;
+      document.getElementById("openCountBadge").textContent = `${posKeys.length} / 2`;
       const posBox = document.getElementById("positionsContainer");
       if (posKeys.length === 0) {
-        posBox.innerHTML = "No active trades. Bot is scanning v9.3 (4/4 Exact Match)...";
+        posBox.innerHTML = "No active trades. Scanning v9.3 (4/4 Match)...";
       } else {
         posBox.innerHTML = posKeys.map((sym) => {
           const p = positions[sym];
@@ -186,19 +278,20 @@
           const liveP = Number(p.live_price || p.entry);
           const upnlCls = upnl >= 0 ? "text-emerald-400" : "text-rose-400";
           return `
-            <div class="text-left bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-1.5 mb-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span class="font-bold text-white">${sym}</span>
-                  <span class="ml-2 px-2 py-0.5 rounded text-xs font-bold ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${p.side}</span>
-                  ${p.be ? '<span class="ml-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-300">BE</span>' : ""}
+            <div class="text-left bg-slate-900 border border-slate-700/80 rounded-xl p-3 space-y-1.5 mb-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-bold text-sm text-white">${sym}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${p.side}</span>
+                  ${p.be ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/20 text-blue-300">BE</span>' : ""}
                 </div>
-                <div class="text-xs font-mono font-bold ${upnlCls}">
-                  Live PnL: ${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)} (${mv >= 0 ? "+" : ""}${mv.toFixed(2)}%)
-                </div>
+                <span class="text-xs font-mono font-bold ${upnlCls}">${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)} (${mv >= 0 ? "+" : ""}${mv.toFixed(2)}%)</span>
               </div>
-              <div class="text-xs text-slate-300 font-mono">
-                Entry: $${Number(p.entry).toFixed(4)} | Now: $${liveP.toFixed(4)} | SL: $${Number(p.sl).toFixed(4)} | TP: $${Number(p.tp).toFixed(4)}
+              <div class="grid grid-cols-2 gap-1 text-[11px] font-mono text-slate-300">
+                <div>Entry: $${Number(p.entry).toFixed(4)}</div>
+                <div>Now: $${liveP.toFixed(4)}</div>
+                <div class="text-rose-300">SL: $${Number(p.sl).toFixed(4)}</div>
+                <div class="text-emerald-300">TP: $${Number(p.tp).toFixed(4)}</div>
               </div>
             </div>`;
         }).join("");
@@ -211,9 +304,9 @@
         const item = radar[sym];
         if (!item) {
           return `
-            <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
-              <span class="font-bold text-slate-300">${sym}</span>
-              <span class="text-xs text-slate-500">Scanning next cycle...</span>
+            <div class="card p-3 flex items-center justify-between">
+              <span class="font-bold text-sm text-slate-300">${sym}</span>
+              <span class="text-[11px] text-slate-500">Scanning...</span>
             </div>`;
         }
         const c = item.checks || {};
@@ -221,24 +314,21 @@
         const matchNum = parseInt(String(item.matched || "0/4").split("/")[0], 10) || 0;
         const pct = (matchNum / 4) * 100;
         return `
-          <div class="bg-slate-900/80 border ${item.ready ? "border-emerald-500/60" : "border-slate-800"} rounded-xl p-3 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="card p-3 space-y-2 ${item.ready ? "border-emerald-500/60" : ""}">
+            <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
-                <span class="font-bold text-white">${sym}</span>
-                <span class="text-xs font-bold ${biasColor}">${item.bias}</span>
-                <span class="text-xs font-mono text-slate-400">$${Number(item.price).toFixed(4)}</span>
+                <span class="font-bold text-sm text-white">${sym}</span>
+                <span class="text-[10px] font-bold ${biasColor}">${item.bias}</span>
+                <span class="text-[11px] font-mono text-slate-400">$${Number(item.price).toFixed(4)}</span>
               </div>
-              <div class="flex items-center gap-2">
-                <span class="text-xs text-slate-400">ADX: <b class="text-slate-200">${item.adx}</b></span>
-                <span class="px-2 py-0.5 rounded-lg text-xs font-bold ${item.ready ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-amber-300"}">
-                  MATCH ${item.matched}
-                </span>
-              </div>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${item.ready ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-amber-300"}">
+                ${item.matched}
+              </span>
             </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${renderBadge("4H Trend", c["4h"])}
-              ${renderBadge("1H ADX>=18", c["1h_adx"])}
-              ${renderBadge("15m SMC/FVG", c["15m_smc"])}
+            <div class="flex flex-wrap gap-1">
+              ${renderBadge("4H", c["4h"])}
+              ${renderBadge("ADX:" + item.adx, c["1h_adx"])}
+              ${renderBadge("SMC/FVG", c["15m_smc"])}
               ${renderBadge("5m ST+MACD", c["5m_st_macd"])}
             </div>
             <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
@@ -247,7 +337,7 @@
           </div>`;
       }).join("");
 
-      // Trade History
+      // History
       const hist = (data.history || []).slice().reverse();
       document.getElementById("histCount").textContent = `${hist.length} Trades`;
       const histBox = document.getElementById("historyContainer");
@@ -257,10 +347,10 @@
         histBox.innerHTML = hist.map((t) => {
           const hpnl = Number(t.pnl || 0);
           return `
-            <div class="flex flex-wrap items-center justify-between gap-2 text-left bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 mb-2 text-xs">
+            <div class="flex items-center justify-between text-left bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 mb-2 text-xs">
               <div>
                 <span class="font-bold text-white">${t.symbol}</span>
-                <span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${t.side} · ${t.reason}</span>
+                <span class="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${t.side} · ${t.reason}</span>
               </div>
               <div class="font-mono font-bold ${hpnl >= 0 ? "text-emerald-400" : "text-rose-400"}">
                 ${hpnl >= 0 ? "+" : ""}$${hpnl.toFixed(2)}
@@ -271,7 +361,6 @@
     }
 
     async function fetchStatus() {
-      if (!baseUrl) return;
       try {
         const t0 = performance.now();
         const res = await fetch(`${baseUrl}/status`, { cache: "no-store" });
@@ -280,13 +369,13 @@
         const data = await res.json();
         renderDashboard(data, apiPing);
       } catch (e) {
-        connDot.className = "w-2 h-2 rounded-full bg-rose-400";
-        connText.textContent = "Disconnected (Check Render URL)";
+        connDot.className = "w-1.5 h-1.5 rounded-full bg-rose-400";
+        connText.textContent = "Disconnected";
       }
     }
 
     setInterval(fetchStatus, 5000);
-    if (baseUrl) fetchStatus();
+    fetchStatus();
   </script>
 </body>
 </html>
