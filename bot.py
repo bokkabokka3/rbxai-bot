@@ -18,10 +18,10 @@ SLIP_BPS = 1.0
 START_BALANCE = 1000.0
 POLL_SECONDS = 20
 
-# Firebase Realtime Database URL
+# Firebase Realtime Database URL (Updated)
 FIREBASE_URL = os.environ.get(
     "FIREBASE_URL",
-    "https://rajcryptoaialgo-default-rtdb.firebaseio.com"
+    "https://rbxai-crypto-default-rtdb.firebaseio.com"
 ).rstrip("/")
 
 STATE_FILE = "rbx_xrp_state.json"
@@ -94,129 +94,6 @@ def build_1h_ema200(times, c):
     return out
 
 
-# ===================== BACKTEST ENGINE =====================
-def run_backtest(times, arr, bias_1h, days=365):
-    o, h, l, c = arr[:, 0], arr[:, 1], arr[:, 2], arr[:, 3]
-    n = len(c)
-    cutoff_ts = times[-1] - days * 86400
-    start_idx = max(30, int(np.searchsorted(times, cutoff_ts)))
-    fee = (FEE_BPS + SLIP_BPS) / 10000.0
-    eq, curve, pnls, wins = START_BALANCE, [START_BALANCE], [], 0
-
-    i = start_idx
-    while i < n - 30:
-        b = bias_1h[i]
-        if b == 0:
-            i += 1
-            continue
-
-        rng_hi = np.max(h[i - 16:i - 4])
-        rng_lo = np.min(l[i - 16:i - 4])
-        ob_hi, ob_lo = max(o[i - 2], c[i - 2]), min(o[i - 2], c[i - 2])
-
-        side = None
-        if b == 1 and c[i - 1] > rng_hi and l[i] <= ob_hi and h[i] >= ob_lo:
-            side = "LONG"
-            entry = (0.5 * (ob_hi + ob_lo)) * (1.0 + fee)
-            stop = min(min(l[i - 3:i + 1]) * 0.996, entry * (1.0 - MIN_SL_PCT))
-        elif b == -1 and c[i - 1] < rng_lo and h[i] >= ob_lo and l[i] <= ob_hi:
-            side = "SHORT"
-            entry = (0.5 * (ob_hi + ob_lo)) * (1.0 - fee)
-            stop = max(max(h[i - 3:i + 1]) * 1.004, entry * (1.0 + MIN_SL_PCT))
-
-        if side is None:
-            i += 1
-            continue
-
-        risk = abs(entry - stop)
-        if risk <= 0:
-            i += 1
-            continue
-
-        qty = (eq * RISK_PCT) / risk
-        half_qty = qty * 0.5
-        tp1 = entry + RR_PARTIAL * risk if side == "LONG" else entry - RR_PARTIAL * risk
-        tp2 = entry + RR_FINAL * risk if side == "LONG" else entry - RR_FINAL * risk
-
-        cur_stop = stop
-        partial_done = False
-        realized = 0.0
-        exit_idx = min(i + 1 + 96, n - 1)
-        closed_qty = 0.0
-
-        for j in range(i + 1, exit_idx + 1):
-            if side == "LONG":
-                if not partial_done and h[j] >= tp1:
-                    fill1 = tp1 * (1.0 - fee)
-                    realized += (fill1 - entry) * half_qty - (entry + fill1) * half_qty * fee
-                    closed_qty += half_qty
-                    cur_stop = entry
-                    partial_done = True
-                if l[j] <= cur_stop:
-                    rem = qty - closed_qty
-                    fill2 = cur_stop * (1.0 - fee)
-                    realized += (fill2 - entry) * rem - (entry + fill2) * rem * fee
-                    closed_qty = qty
-                    exit_idx = j
-                    break
-                if h[j] >= tp2:
-                    rem = qty - closed_qty
-                    fill2 = tp2 * (1.0 - fee)
-                    realized += (fill2 - entry) * rem - (entry + fill2) * rem * fee
-                    closed_qty = qty
-                    exit_idx = j
-                    break
-            else:
-                if not partial_done and l[j] <= tp1:
-                    fill1 = tp1 * (1.0 + fee)
-                    realized += (entry - fill1) * half_qty - (entry + fill1) * half_qty * fee
-                    closed_qty += half_qty
-                    cur_stop = entry
-                    partial_done = True
-                if h[j] >= cur_stop:
-                    rem = qty - closed_qty
-                    fill2 = cur_stop * (1.0 + fee)
-                    realized += (entry - fill2) * rem - (entry + fill2) * rem * fee
-                    closed_qty = qty
-                    exit_idx = j
-                    break
-                if l[j] <= tp2:
-                    rem = qty - closed_qty
-                    fill2 = tp2 * (1.0 + fee)
-                    realized += (entry - fill2) * rem - (entry + fill2) * rem * fee
-                    closed_qty = qty
-                    exit_idx = j
-                    break
-
-        if closed_qty < qty:
-            rem = qty - closed_qty
-            exit_px = c[exit_idx]
-            fill2 = exit_px * (1.0 - fee if side == "LONG" else 1.0 + fee)
-            realized += ((fill2 - entry) * rem if side == "LONG" else (entry - fill2) * rem) - (entry + fill2) * rem * fee
-
-        eq += realized
-        pnls.append(realized)
-        curve.append(eq)
-        if realized > 0:
-            wins += 1
-        i = exit_idx + 1
-
-    ca = np.array(curve)
-    dd = ((ca - np.maximum.accumulate(ca)) / np.maximum.accumulate(ca)).min() * 100.0 if len(ca) > 1 else 0.0
-    gw, gl = sum(x for x in pnls if x > 0), abs(sum(x for x in pnls if x < 0))
-    pf = round(gw / gl, 2) if gl > 0 else (999.0 if gw > 0 else 0.0)
-    return {
-        "symbol": COIN,
-        "days": days,
-        "trades": len(pnls),
-        "wr_pct": round(wins / len(pnls) * 100, 2) if pnls else 0.0,
-        "ret_pct": round((eq - START_BALANCE) / START_BALANCE * 100, 2),
-        "dd_pct": round(float(dd), 2),
-        "pf": pf,
-        "final_eq": round(eq, 2),
-    }
-
-
 # ===================== STATE & LIVE PAPER SCANNER =====================
 def load_state():
     if os.path.exists(STATE_FILE):
@@ -237,7 +114,7 @@ def save_state(state):
 
 
 def main():
-    print(f"=== RBX AI Bot Started | ONLY {COIN} | 15m MTF OB | Risk 1.0% ===")
+    print(f"=== Raju RBX AI Started | ONLY {COIN} | 15m MTF OB | Risk 1.0% ===")
     state = load_state()
     fb_put("bot_control", {
         "coin": COIN,
@@ -259,7 +136,6 @@ def main():
             b_now = int(bias_1h[-1])
             i = len(c) - 1
 
-            # Check manual control / reset from dashboard
             ctrl = fb_get("bot_control") or {}
             if ctrl.get("reset_balance"):
                 state["virtual_balance"] = START_BALANCE
@@ -269,7 +145,6 @@ def main():
                 ctrl["reset_balance"] = False
                 fb_put("bot_control", ctrl)
 
-            # Signal check on latest closed candle setup
             rng_hi = float(np.max(h[i - 16:i - 4]))
             rng_lo = float(np.min(l[i - 16:i - 4]))
             ob_hi, ob_lo = float(max(o[i - 2], c[i - 2])), float(min(o[i - 2], c[i - 2]))
@@ -293,18 +168,13 @@ def main():
                 tp1 = entry - RR_PARTIAL * risk
                 tp2 = entry - RR_FINAL * risk
 
-            # Update unrealized PnL if paper position active
             unrealized = 0.0
             pos = state.get("position")
             if pos:
                 qty = pos["qty"]
-                if pos["side"] == "LONG":
-                    unrealized = (price - pos["entry"]) * qty
-                else:
-                    unrealized = (pos["entry"] - price) * qty
+                unrealized = (price - pos["entry"]) * qty if pos["side"] == "LONG" else (pos["entry"] - price) * qty
 
-            # Push live status to Firebase
-            fb_put("live_status", {
+            payload = {
                 "coin": COIN,
                 "price": round(price, 4),
                 "bias_1h": "BULLISH" if b_now == 1 else ("BEARISH" if b_now == -1 else "NEUTRAL"),
@@ -317,7 +187,9 @@ def main():
                 "unrealized_pnl": round(unrealized, 2),
                 "active_position": pos,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
-            })
+            }
+            fb_put("live_status", payload)
+            fb_put("rbxai_bot/live_status", payload)
 
             print(f"[{datetime.now().strftime('%H:%M:%S')}] {COIN} ${price:.4f} | Bias:{b_now} | Sig:{signal} | Bal:${state['virtual_balance']:.2f}")
         except Exception as e:
