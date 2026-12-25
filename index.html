@@ -1,429 +1,199 @@
-
 <!DOCTYPE html>
-<html lang="en">
+<html lang="te">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>RBXAI Crypto v9.3 — Mobile App</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RBX AI · XRPUSDT Sniper Dashboard</title>
   <style>
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body {
-      margin: 0; padding: 0;
-      height: 100%; width: 100%;
-      overflow: hidden;
-      font-family: 'Inter', sans-serif;
-      background: #070b14;
-      color: #f8fafc;
+    :root {
+      --bg: #0B0E11;
+      --card: #1E2329;
+      --border: #2B3139;
+      --text: #EAECEF;
+      --muted: #848E9C;
+      --accent: #F0B90B;
+      --green: #0ECB81;
+      --red: #F6465D;
     }
-    .app-shell {
-      display: flex;
-      flex-direction: column;
-      height: 100dvh;
-      width: 100%;
-      max-width: 480px;
-      margin: 0 auto;
-      background: #0b1120;
-    }
-    .swipe-track {
-      display: flex;
-      flex: 1;
-      overflow-x: auto;
-      overflow-y: hidden;
-      scroll-snap-type: x mandatory;
-      scroll-behavior: smooth;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-    }
-    .swipe-track::-webkit-scrollbar { display: none; }
-    .slide {
-      flex: 0 0 100%;
-      width: 100%;
-      height: 100%;
-      scroll-snap-align: start;
-      overflow-y: auto;
-      padding: 12px 14px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .card {
-      background: #111827;
-      border: 1px solid #1e293b;
-      border-radius: 16px;
-    }
-    .badge-ok { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
-    .badge-no { background: rgba(100, 116, 139, 0.12); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.25); }
-    .nav-btn.active { color: #38bdf8; }
-    .nav-btn.active .nav-dot { opacity: 1; transform: scaleX(1); }
-    .nav-dot {
-      width: 24px; height: 3px; border-radius: 99px;
-      background: #38bdf8; opacity: 0; transform: scaleX(0.3);
-      transition: all 0.2s ease;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px; }
+    .container { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .header { display: flex; justify-content: space-between; align-items: center; background: var(--card); padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); }
+    .title { font-size: 18px; font-weight: 700; color: var(--accent); }
+    .badge { font-size: 11px; padding: 4px 8px; border-radius: 6px; font-weight: 700; background: #2B3139; color: var(--accent); }
+    .badge.locked { background: rgba(246,70,93,0.18); color: var(--red); }
+    .card { background: var(--card); padding: 16px; border-radius: 12px; border: 1px solid var(--border); }
+    .card-title { font-size: 13px; color: var(--muted); margin-bottom: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat-box { background: #14181D; padding: 12px; border-radius: 8px; border: 1px solid var(--border); }
+    .stat-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .stat-val { font-size: 18px; font-weight: 700; }
+    .green { color: var(--green); }
+    .red { color: var(--red); }
+    .gold { color: var(--accent); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: center; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+    button { border: none; border-radius: 8px; padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .btn-buy { background: var(--green); color: #0B0E11; }
+    .btn-sell { background: var(--red); color: #fff; }
+    .btn-reset { background: #2B3139; color: var(--text); grid-column: span 2; margin-top: 4px; font-size: 12px; padding: 9px; }
+    .foot { text-align: center; font-size: 11px; color: var(--muted); margin-top: 6px; }
   </style>
 </head>
 <body>
-  <div class="app-shell">
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title">RBX AI · XRPUSDT</div>
+        <div style="font-size:11px; color:var(--muted);">15m MTF OB · 1.0% Risk · 1.0% SL · 1:1.5 Partial</div>
+      </div>
+      <div class="badge locked">AUTO LOCKED · PAPER</div>
+    </div>
 
-    <!-- Fixed Compact Header -->
-    <header class="px-3.5 py-2.5 bg-[#0e1526] border-b border-slate-800/80 flex items-center justify-between shrink-0">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-extrabold text-sm">R</div>
-        <div>
-          <div class="flex items-center gap-1.5">
-            <h1 class="font-bold text-sm text-white leading-none">RBXAI Crypto</h1>
-            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">9.3 PRO</span>
-          </div>
-          <div class="flex items-center gap-1.5 text-[10px] text-slate-400 mt-0.5">
-            <span id="connDot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-            <span id="connText">Connecting...</span>
-          </div>
+    <div class="card">
+      <div class="card-title">Live Market & Balance</div>
+      <div class="grid-2">
+        <div class="stat-box">
+          <div class="stat-label">XRPUSDT Price</div>
+          <div class="stat-val gold" id="price">$--</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">1H EMA200 Bias</div>
+          <div class="stat-val" id="bias">--</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Virtual Balance</div>
+          <div class="stat-val" id="balance">$1,000.00</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Unrealized PnL</div>
+          <div class="stat-val" id="upnl">$0.00</div>
         </div>
       </div>
-      <div class="flex items-center gap-1.5">
-        <span id="speedBadge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">⚡ --</span>
-        <span id="utcClock" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">--:--</span>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Latest Signal Setup</div>
+      <div class="grid-2">
+        <div class="stat-box">
+          <div class="stat-label">Signal</div>
+          <div class="stat-val" id="signal">WAIT</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Entry / SL</div>
+          <div class="stat-val" style="font-size:14px;" id="entrySl">-- / --</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">TP1 (50% @ 1.5R)</div>
+          <div class="stat-val green" style="font-size:15px;" id="tp1">--</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">TP2 (50% @ 2.5R)</div>
+          <div class="stat-val green" style="font-size:15px;" id="tp2">--</div>
+        </div>
       </div>
-    </header>
+      <div class="btns">
+        <button class="btn-buy" onclick="sendManual('MANUAL_BUY')">MANUAL BUY</button>
+        <button class="btn-sell" onclick="sendManual('MANUAL_SELL')">MANUAL SELL</button>
+        <button class="btn-reset" onclick="resetBalance()">RESET PAPER BALANCE ($1,000)</button>
+      </div>
+    </div>
 
-    <!-- Horizontal Swipe Track (3 Full-Screen Slides) -->
-    <main id="swipeTrack" class="swipe-track">
+    <div class="card">
+      <div class="card-title">Verified Backtest (XRPUSDT Only)</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Window</th>
+              <th>Trades</th>
+              <th>WR%</th>
+              <th>Ret%</th>
+              <th>DD%</th>
+              <th>PF</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>180d (6M)</b></td>
+              <td>305</td>
+              <td>50.82%</td>
+              <td class="green">+74.30%</td>
+              <td class="red">-10.88%</td>
+              <td class="gold"><b>1.38</b></td>
+            </tr>
+            <tr>
+              <td><b>365d (1Y)</b></td>
+              <td>623</td>
+              <td>49.44%</td>
+              <td class="green">+144.38%</td>
+              <td class="red">-16.82%</td>
+              <td class="gold"><b>1.29</b></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
 
-      <!-- SLIDE 1: ACCOUNT & OPEN TRADES -->
-      <section class="slide">
-        <div class="card p-3.5 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-bold tracking-wider uppercase text-slate-400">Virtual Account (v9.3)</span>
-            <div class="flex items-center gap-1.5">
-              <button onclick="resetAccount()" class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 active:scale-95">↺ Reset $1000</button>
-              <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PAPER · ACTIVE</span>
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3">
-              <div class="text-[10px] text-slate-400">Virtual Balance</div>
-              <div id="equityVal" class="text-xl font-extrabold text-white mt-0.5">$1000.00</div>
-            </div>
-            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3">
-              <div class="text-[10px] text-slate-400">Net PnL</div>
-              <div id="pnlVal" class="text-xl font-extrabold text-emerald-400 mt-0.5">+$0.00</div>
-            </div>
-            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
-              <div class="text-[10px] text-slate-400">Wins / Losses</div>
-              <div id="wlVal" class="text-sm font-extrabold text-sky-300 mt-0.5">0 / 0</div>
-            </div>
-            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
-              <div class="text-[10px] text-slate-400">Risk / Target</div>
-              <div class="text-sm font-extrabold text-amber-300 mt-0.5">0.5% / 2.5%</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card p-3.5 space-y-2.5 flex-1">
-          <div class="flex items-center justify-between">
-            <h2 class="text-xs font-bold text-amber-300">⚡ OPEN POSITIONS (BE @ 2.0R)</h2>
-            <span id="openCountBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">0 / 2</span>
-          </div>
-          <div id="positionsContainer" class="text-center py-8 text-xs text-slate-500 bg-slate-900/50 border border-slate-800/80 rounded-xl">
-            No active trades. Scanning v9.3 (4/4 Match)...
-          </div>
-        </div>
-        <div class="text-center text-[10px] text-slate-500">← Swipe left for Live Radar →</div>
-      </section>
-
-      <!-- SLIDE 2: LIVE 4/4 RADAR -->
-      <section class="slide">
-        <div class="flex items-center justify-between px-0.5">
-          <h2 class="text-xs font-bold text-purple-300">🎯 LIVE v9.3 RADAR (4/4 EXACT)</h2>
-          <span class="text-[10px] text-slate-400">Trigger: <b class="text-emerald-400">100%</b></span>
-        </div>
-        <div id="radarContainer" class="space-y-2.5">
-          <div class="card p-6 text-center text-xs text-slate-500">Loading live radar data...</div>
-        </div>
-      </section>
-
-      <!-- SLIDE 3: SESSIONS, SPEED & HISTORY -->
-      <section class="slide">
-        <div class="card p-3.5 space-y-2.5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-[11px] font-bold uppercase tracking-wider text-slate-300">🌍 Market Sessions & Speed</h2>
-            <span id="apiPingVal" class="text-[10px] font-mono text-sky-400">Ping: -- ms</span>
-          </div>
-          <div class="grid grid-cols-3 gap-2 text-center">
-            <div id="sessAsia" class="bg-slate-900/90 border border-slate-800 rounded-xl p-2">
-              <div class="text-[9px] text-slate-400 uppercase font-bold">Asian</div>
-              <div class="text-[11px] font-extrabold mt-0.5 text-slate-500">CLOSED</div>
-            </div>
-            <div id="sessLondon" class="bg-slate-900/90 border border-slate-800 rounded-xl p-2">
-              <div class="text-[9px] text-slate-400 uppercase font-bold">London</div>
-              <div class="text-[11px] font-extrabold mt-0.5 text-slate-500">CLOSED</div>
-            </div>
-            <div id="sessNY" class="bg-slate-900/90 border border-slate-800 rounded-xl p-2">
-              <div class="text-[9px] text-slate-400 uppercase font-bold">New York</div>
-              <div class="text-[11px] font-extrabold mt-0.5 text-slate-500">CLOSED</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card p-3.5 space-y-2.5 flex-1">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-xs font-bold text-slate-200">📜 TRADE HISTORY</h2>
-            <div class="flex items-center gap-2">
-              <span id="histCount" class="text-[10px] text-slate-400">0 Trades</span>
-              <button onclick="downloadHistoryCSV()" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40 active:scale-95">⬇ CSV</button>
-            </div>
-          </div>
-          <div id="historyContainer" class="text-center py-6 text-xs text-slate-500 bg-slate-900/50 border border-slate-800/80 rounded-xl">
-            No closed trades yet.
-          </div>
-        </div>
-      </section>
-
-    </main>
-
-    <!-- Bottom App Navigation Bar -->
-    <nav class="grid grid-cols-3 bg-[#0e1526] border-t border-slate-800/80 shrink-0">
-      <button onclick="goSlide(0)" class="nav-btn active py-2.5 flex flex-col items-center gap-1 text-[11px] font-semibold text-slate-400">
-        <span>💰 Account</span>
-        <span class="nav-dot"></span>
-      </button>
-      <button onclick="goSlide(1)" class="nav-btn py-2.5 flex flex-col items-center gap-1 text-[11px] font-semibold text-slate-400">
-        <span>🎯 Radar</span>
-        <span class="nav-dot"></span>
-      </button>
-      <button onclick="goSlide(2)" class="nav-btn py-2.5 flex flex-col items-center gap-1 text-[11px] font-semibold text-slate-400">
-        <span>🌍 History</span>
-        <span class="nav-dot"></span>
-      </button>
-    </nav>
-
+    <div class="foot" id="updated">Syncing with Firebase...</div>
   </div>
 
   <script>
-    const SYMBOLS = ["ETHUSDT", "SOLUSDT", "SUIUSDT", "XRPUSDT"];
-    const baseUrl = "https://rbxai-bot-1.onrender.com";
-    const HIST_KEY = "rbxai_v93_history_backup";
-    let CACHED_HISTORY = [];
-    try {
-      CACHED_HISTORY = JSON.parse(localStorage.getItem(HIST_KEY) || "[]");
-    } catch (e) { CACHED_HISTORY = []; }
+    const FB_URL = "https://rajcryptoaialgo-default-rtdb.firebaseio.com";
 
-    const track = document.getElementById("swipeTrack");
-    const navBtns = document.querySelectorAll(".nav-btn");
-    const connDot = document.getElementById("connDot");
-    const connText = document.getElementById("connText");
-
-    function mergeHistory(serverHist) {
-      const map = new Map();
-      [...CACHED_HISTORY, ...(serverHist || [])].forEach((t) => {
-        const id = `${t.symbol}|${t.side}|${t.closed_at}|${t.exit}`;
-        map.set(id, t);
-      });
-      CACHED_HISTORY = Array.from(map.values());
-      try { localStorage.setItem(HIST_KEY, JSON.stringify(CACHED_HISTORY)); } catch (e) {}
-      return CACHED_HISTORY;
-    }
-
-    function downloadHistoryCSV() {
-      if (!CACHED_HISTORY.length) return;
-      const rows = [["Symbol", "Side", "Entry", "Exit", "Reason", "PnL", "Closed At"]];
-      CACHED_HISTORY.forEach((t) => {
-        rows.push([t.symbol, t.side, t.entry, t.exit, t.reason, t.pnl, `"${t.closed_at || ""}"`]);
-      });
-      const csv = rows.map((r) => r.join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `rbxai_v93_history_${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
-
-    async function resetAccount() {
+    async function refresh() {
       try {
-        const res = await fetch(`${baseUrl}/reset`, { cache: "no-store" });
-        if (res.ok) fetchStatus();
-      } catch (e) {}
-    }
+        const res = await fetch(`${FB_URL}/live_status.json`);
+        const d = await res.json();
+        if (!d) return;
 
-    function goSlide(idx) {
-      track.scrollTo({ left: idx * track.clientWidth, behavior: "smooth" });
-      updateActiveNav(idx);
-    }
+        document.getElementById("price").textContent = `$${Number(d.price || 0).toFixed(4)}`;
+        const biasEl = document.getElementById("bias");
+        biasEl.textContent = d.bias_1h || "--";
+        biasEl.className = "stat-val " + (d.bias_1h === "BULLISH" ? "green" : d.bias_1h === "BEARISH" ? "red" : "");
 
-    function updateActiveNav(idx) {
-      navBtns.forEach((b, i) => b.classList.toggle("active", i === idx));
-    }
+        document.getElementById("balance").textContent = `$${Number(d.virtual_balance || 1000).toFixed(2)}`;
+        const upnl = Number(d.unrealized_pnl || 0);
+        const upnlEl = document.getElementById("upnl");
+        upnlEl.textContent = `${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)}`;
+        upnlEl.className = "stat-val " + (upnl > 0 ? "green" : upnl < 0 ? "red" : "");
 
-    track.addEventListener("scroll", () => {
-      const idx = Math.round(track.scrollLeft / (track.clientWidth || 1));
-      updateActiveNav(idx);
-    });
+        const sigEl = document.getElementById("signal");
+        sigEl.textContent = d.signal || "WAIT";
+        sigEl.className = "stat-val " + (d.signal === "LONG" ? "green" : d.signal === "SHORT" ? "red" : "");
 
-    function updateClock() {
-      const now = new Date();
-      const h = now.getUTCHours();
-      const hh = String(h).padStart(2, "0");
-      const mm = String(now.getUTCMinutes()).padStart(2, "0");
-      document.getElementById("utcClock").textContent = `${hh}:${mm} UTC`;
-
-      const setSess = (id, open) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        const st = el.querySelector("div:last-child");
-        st.textContent = open ? "OPEN" : "CLOSED";
-        st.className = `text-[11px] font-extrabold mt-0.5 ${open ? "text-emerald-400" : "text-slate-500"}`;
-      };
-      setSess("sessAsia", h >= 0 && h < 9);
-      setSess("sessLondon", h >= 7 && h < 16);
-      setSess("sessNY", h >= 13 && h < 22);
-    }
-    setInterval(updateClock, 1000);
-    updateClock();
-
-    function renderBadge(label, ok) {
-      return `<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold ${ok ? "badge-ok" : "badge-no"}">${ok ? "✓" : "•"} ${label}</span>`;
-    }
-
-    function renderDashboard(data, apiPingMs) {
-      connDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400";
-      connText.textContent = "Live Connected (v9.3)";
-
-      const scanMs = Number(data.scan_ms || 0);
-      document.getElementById("speedBadge").textContent = `⚡ ${scanMs > 0 ? (scanMs / 1000).toFixed(2) + "s" : "--"}`;
-      if (apiPingMs !== undefined) {
-        document.getElementById("apiPingVal").textContent = `Ping: ${apiPingMs} ms`;
-      }
-
-      const eq = Number(data.equity || 1000);
-      const stats = data.stats || { wins: 0, losses: 0, pnl: 0 };
-      const pnl = Number(stats.pnl || 0);
-
-      document.getElementById("equityVal").textContent = `$${eq.toFixed(2)}`;
-      const pnlEl = document.getElementById("pnlVal");
-      pnlEl.textContent = `${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`;
-      pnlEl.className = `text-xl font-extrabold mt-0.5 ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`;
-      document.getElementById("wlVal").textContent = `${stats.wins || 0} / ${stats.losses || 0}`;
-
-      // Open Positions
-      const positions = data.open_positions || {};
-      const posKeys = Object.keys(positions);
-      document.getElementById("openCountBadge").textContent = `${posKeys.length} / 2`;
-      const posBox = document.getElementById("positionsContainer");
-      if (posKeys.length === 0) {
-        posBox.innerHTML = "No active trades. Scanning v9.3 (4/4 Match)...";
-      } else {
-        posBox.innerHTML = posKeys.map((sym) => {
-          const p = positions[sym];
-          const isLong = p.side === "LONG";
-          const upnl = Number(p.unrealized_pnl || 0);
-          const mv = Number(p.move_pct || 0);
-          const liveP = Number(p.live_price || p.entry);
-          const upnlCls = upnl >= 0 ? "text-emerald-400" : "text-rose-400";
-          return `
-            <div class="text-left bg-slate-900 border border-slate-700/80 rounded-xl p-3 space-y-1.5 mb-2">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5">
-                  <span class="font-bold text-sm text-white">${sym}</span>
-                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isLong ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"}">${p.side}</span>
-                  ${p.be ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/20 text-blue-300">BE</span>' : ""}
-                </div>
-                <span class="text-xs font-mono font-bold ${upnlCls}">${upnl >= 0 ? "+" : ""}$${upnl.toFixed(2)} (${mv >= 0 ? "+" : ""}${mv.toFixed(2)}%)</span>
-              </div>
-              <div class="grid grid-cols-2 gap-1 text-[11px] font-mono text-slate-300">
-                <div>Entry: $${Number(p.entry).toFixed(4)}</div>
-                <div>Now: $${liveP.toFixed(4)}</div>
-                <div class="text-rose-300">SL: $${Number(p.sl).toFixed(4)}</div>
-                <div class="text-emerald-300">TP: $${Number(p.tp).toFixed(4)}</div>
-              </div>
-            </div>`;
-        }).join("");
-      }
-
-      // Live v9.3 Radar
-      const radar = data.radar || {};
-      const radarBox = document.getElementById("radarContainer");
-      radarBox.innerHTML = SYMBOLS.map((sym) => {
-        const item = radar[sym];
-        if (!item) {
-          return `
-            <div class="card p-3 flex items-center justify-between">
-              <span class="font-bold text-sm text-slate-300">${sym}</span>
-              <span class="text-[11px] text-slate-500">Scanning...</span>
-            </div>`;
-        }
-        const c = item.checks || {};
-        const biasColor = item.bias === "BULL" ? "text-emerald-400" : (item.bias === "BEAR" ? "text-rose-400" : "text-slate-400");
-        const matchNum = parseInt(String(item.matched || "0/4").split("/")[0], 10) || 0;
-        const pct = (matchNum / 4) * 100;
-        return `
-          <div class="card p-3 space-y-2 ${item.ready ? "border-emerald-500/60" : ""}">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="font-bold text-sm text-white">${sym}</span>
-                <span class="text-[10px] font-bold ${biasColor}">${item.bias}</span>
-                <span class="text-[11px] font-mono text-slate-400">$${Number(item.price).toFixed(4)}</span>
-              </div>
-              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${item.ready ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-amber-300"}">
-                ${item.matched}
-              </span>
-            </div>
-            <div class="flex flex-wrap gap-1">
-              ${renderBadge("4H", c["4h"])}
-              ${renderBadge("ADX:" + item.adx, c["1h_adx"])}
-              ${renderBadge("SMC/FVG", c["15m_smc"])}
-              ${renderBadge("5m ST+MACD", c["5m_st_macd"])}
-            </div>
-            <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
-              <div class="h-1.5 rounded-full transition-all duration-500 ${item.ready ? "bg-emerald-400" : "bg-amber-400"}" style="width: ${pct}%"></div>
-            </div>
-          </div>`;
-      }).join("");
-
-      // History (permanently merged with localStorage backup)
-      const hist = mergeHistory(data.history || []).slice().reverse();
-      document.getElementById("histCount").textContent = `${hist.length} Trades`;
-      const histBox = document.getElementById("historyContainer");
-      if (hist.length === 0) {
-        histBox.innerHTML = "No closed trades yet.";
-      } else {
-        histBox.innerHTML = hist.map((t) => {
-          const hpnl = Number(t.pnl || 0);
-          return `
-            <div class="flex items-center justify-between text-left bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 mb-2 text-xs">
-              <div>
-                <span class="font-bold text-white">${t.symbol}</span>
-                <span class="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${t.side} · ${t.reason}</span>
-              </div>
-              <div class="font-mono font-bold ${hpnl >= 0 ? "text-emerald-400" : "text-rose-400"}">
-                ${hpnl >= 0 ? "+" : ""}$${hpnl.toFixed(2)}
-              </div>
-            </div>`;
-        }).join("");
-      }
-    }
-
-    async function fetchStatus() {
-      try {
-        const t0 = performance.now();
-        const res = await fetch(`${baseUrl}/status`, { cache: "no-store" });
-        const apiPing = Math.round(performance.now() - t0);
-        if (!res.ok) throw new Error("Bad response");
-        const data = await res.json();
-        renderDashboard(data, apiPing);
+        document.getElementById("entrySl").textContent = d.entry ? `${d.entry} / ${d.stop}` : "-- / --";
+        document.getElementById("tp1").textContent = d.tp1 ? `$${d.tp1}` : "--";
+        document.getElementById("tp2").textContent = d.tp2 ? `$${d.tp2}` : "--";
+        document.getElementById("updated").textContent = "Last sync: " + new Date(d.updated_at).toLocaleTimeString();
       } catch (e) {
-        connDot.className = "w-1.5 h-1.5 rounded-full bg-rose-400";
-        connText.textContent = "Disconnected";
+        document.getElementById("updated").textContent = "Sync error — retrying...";
       }
     }
 
-    setInterval(fetchStatus, 5000);
-    fetchStatus();
+    async function sendManual(action) {
+      await fetch(`${FB_URL}/manual_action.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ coin: "XRPUSDT", action, ts: Date.now() })
+      });
+      alert(`${action} sent for XRPUSDT (Paper Mode)`);
+    }
+
+    async function resetBalance() {
+      if (!confirm("Paper balance ని $1,000 కి రీసెట్ చేయాలా?")) return;
+      await fetch(`${FB_URL}/bot_control/reset_balance.json`, {
+        method: "PUT",
+        body: "true"
+      });
+      alert("Reset request sent!");
+    }
+
+    refresh();
+    setInterval(refresh, 5000);
   </script>
 </body>
 </html>
