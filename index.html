@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RBX AI · XRPUSDT Sniper Dashboard</title>
+  <title>Raju RBX AI · XRPUSDT Sniper</title>
   <style>
     :root {
       --bg: #0B0E11;
@@ -20,8 +20,7 @@
     .container { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
     .header { display: flex; justify-content: space-between; align-items: center; background: var(--card); padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); }
     .title { font-size: 18px; font-weight: 700; color: var(--accent); }
-    .badge { font-size: 11px; padding: 4px 8px; border-radius: 6px; font-weight: 700; background: #2B3139; color: var(--accent); }
-    .badge.locked { background: rgba(246,70,93,0.18); color: var(--red); }
+    .badge { font-size: 11px; padding: 4px 8px; border-radius: 6px; font-weight: 700; background: rgba(246,70,93,0.18); color: var(--red); }
     .card { background: var(--card); padding: 16px; border-radius: 12px; border: 1px solid var(--border); }
     .card-title { font-size: 13px; color: var(--muted); margin-bottom: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -47,10 +46,10 @@
   <div class="container">
     <div class="header">
       <div>
-        <div class="title">RBX AI · XRPUSDT</div>
+        <div class="title">Raju RBX AI · XRPUSDT</div>
         <div style="font-size:11px; color:var(--muted);">15m MTF OB · 1.0% Risk · 1.0% SL · 1:1.5 Partial</div>
       </div>
-      <div class="badge locked">AUTO LOCKED · PAPER</div>
+      <div class="badge">AUTO LOCKED · PAPER</div>
     </div>
 
     <div class="card">
@@ -142,12 +141,16 @@
   </div>
 
   <script>
-    const FB_URL = "https://rajcryptoaialgo-default-rtdb.firebaseio.com";
+    const FB_URL = "https://rbxai-crypto-default-rtdb.firebaseio.com";
 
     async function refresh() {
       try {
-        const res = await fetch(`${FB_URL}/live_status.json`);
-        const d = await res.json();
+        let res = await fetch(`${FB_URL}/live_status.json`);
+        let d = await res.json();
+        if (!d) {
+          res = await fetch(`${FB_URL}/rbxai_bot/live_status.json`);
+          d = await res.json();
+        }
         if (!d) return;
 
         document.getElementById("price").textContent = `$${Number(d.price || 0).toFixed(4)}`;
