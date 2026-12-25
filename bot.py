@@ -1,423 +1,329 @@
-import time
 import json
 import os
-import threading
-from http.server import HTTPServer, BaseHTTPRequestHandler
+import time
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
-import requests
+import numpy as np
 
-# ==================== CONFIGURATION ====================
-BASE_URL = "https://data-api.binance.vision/api/v3/klines"
-SYMBOLS = ["ETHUSDT", "SOLUSDT", "SUIUSDT", "XRPUSDT"]
-STATE_FILE = "bot_v93_state.json"
+# ===================== CONFIG =====================
+COIN = "XRPUSDT"
+INTERVAL = "15m"
+RISK_PCT = 0.010       # 1.0% risk per trade
+MIN_SL_PCT = 0.010     # 1.0% SL width
+RR_PARTIAL = 1.5       # 50% booking at 1.5R + SL -> Breakeven
+RR_FINAL = 2.5         # Remaining 50% at 2.5R
+FEE_BPS = 2.0
+SLIP_BPS = 1.0
+START_BALANCE = 1000.0
+POLL_SECONDS = 20
 
-START_EQUITY = 1000.0
-LEVERAGE = 5
-MAX_MARGIN_PCT = 0.40
-MAX_OPEN_TRADES = 2          # Safety: Max concurrent open positions
-RISK_PER_TRADE_PCT = 0.005   # 0.5% risk per trade
-FEE_RATE_PER_SIDE = 0.0005   # 0.05% taker fee per side
-COOLDOWN_SEC = 1800          # 30 mins cooldown after trade close
-POLL_INTERVAL_SEC = 60       # Check market every 60 seconds
+# Firebase Realtime Database URL
+FIREBASE_URL = os.environ.get(
+    "FIREBASE_URL",
+    "https://rajcryptoaialgo-default-rtdb.firebaseio.com"
+).rstrip("/")
 
-# Indicator & Strategy Parameters (Winning v9.3 Config)
-HTF_EMA_PERIOD = 200
-HTF_ST_PERIOD, HTF_ST_MULT = 10, 3.0
-LTF_ST_PERIOD, LTF_ST_MULT = 10, 2.0
-MIN_ADX_1H = 18.0
-RR_RATIO = 5.0               # 0.5% risk * 5 = 2.5% target
-BE_TRIGGER_R = 2.0           # Move SL to Entry at +2R
-
-SESSION = requests.Session()
-RADAR_DATA = {}
-LIVE_PRICES = {}
-LAST_SCAN_MS = 0
+STATE_FILE = "rbx_xrp_state.json"
 
 
-# ==================== RENDER PORT HANDLER ====================
-class HealthHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path == "/status":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            state = load_state()
-            # Calculate live unrealized PnL for open positions
-            open_pos = {}
-            total_unrealized = 0.0
-            for sym, pos in state.get("positions", {}).items():
-                cur_p = LIVE_PRICES.get(sym, pos["entry"])
-                move = (cur_p - pos["entry"]) / pos["entry"] if pos["side"] == "LONG" else (pos["entry"] - cur_p) / pos["entry"]
-                upnl = (pos["margin"] * LEVERAGE * move) - pos["fee"]
-                total_unrealized += upnl
-                open_pos[sym] = {
-                    **pos,
-                    "live_price": round(cur_p, 4),
-                    "unrealized_pnl": round(upnl, 2),
-                    "move_pct": round(move * 100.0, 2),
-                }
-            payload = {
-                "version": "9.3",
-                "scan_ms": LAST_SCAN_MS,
-                "equity": round(state["equity"], 2),
-                "unrealized_pnl": round(total_unrealized, 2),
-                "open_positions": open_pos,
-                "stats": state["stats"],
-                "history": state.get("history", []),
-                "radar": RADAR_DATA,
-            }
-            self.wfile.write(json.dumps(payload).encode("utf-8"))
-        elif self.path == "/reset":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            state = load_state()
-            state["equity"] = START_EQUITY
-            state["peak_equity"] = START_EQUITY
-            state["positions"] = {}
-            state["cooldowns"] = {}
-            state["stats"] = {"wins": 0, "losses": 0, "pnl": 0.0}
-            # Preserve trade history permanently on reset
-            save_state(state)
-            self.wfile.write(json.dumps({"ok": True, "equity": START_EQUITY}).encode("utf-8"))
-        else:
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b"RBXAI v9.3 Live - Radar Active")
-
-    def log_message(self, format, *args):
-        return
+# ===================== FIREBASE HELPERS =====================
+def fb_put(path, data):
+    try:
+        url = f"{FIREBASE_URL}/{path}.json"
+        body = json.dumps(data).encode("utf-8")
+        req = urllib.request.Request(
+            url, data=body, method="PUT",
+            headers={"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=15):
+            pass
+    except Exception as e:
+        print(f"[FB PUT ERR] {path}: {e}")
 
 
-def start_health_server():
-    port = int(os.environ.get("PORT", 10000))
-    server = HTTPServer(("0.0.0.0", port), HealthHandler)
-    print(f"[PORT] Health server listening on port {port}", flush=True)
-    server.serve_forever()
+def fb_get(path):
+    try:
+        url = f"{FIREBASE_URL}/{path}.json"
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        print(f"[FB GET ERR] {path}: {e}")
+        return None
 
 
-# ==================== STATE MANAGEMENT ====================
+# ===================== BINANCE MARKET DATA =====================
+def fetch_klines(symbol, interval, limit=400):
+    qs = urllib.parse.urlencode({"symbol": symbol, "interval": interval, "limit": limit})
+    url = f"https://api.binance.com/api/v3/klines?{qs}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    for _ in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                rows = json.loads(resp.read().decode("utf-8"))
+            times = np.array([int(r[0]) // 1000 for r in rows], dtype=np.int64)
+            arr = np.array([[float(r[1]), float(r[2]), float(r[3]), float(r[4])] for r in rows], dtype=np.float64)
+            return times, arr
+        except Exception:
+            time.sleep(2)
+    raise RuntimeError("Failed to fetch Binance klines")
+
+
+def ema(arr, p):
+    out = np.full_like(arr, np.nan)
+    if len(arr) < p:
+        return out
+    a = 2.0 / (p + 1.0)
+    out[p - 1] = np.mean(arr[:p])
+    for i in range(p, len(arr)):
+        out[i] = a * arr[i] + (1.0 - a) * out[i - 1]
+    return out
+
+
+def build_1h_ema200(times, c):
+    n = len(times)
+    b = times // 3600
+    starts = np.where(np.r_[True, b[1:] != b[:-1]])[0]
+    c1 = np.array([c[(starts[k + 1] if k + 1 < len(starts) else n) - 1] for k in range(len(starts))])
+    e200 = ema(c1, min(200, max(30, len(c1) // 2)))
+    out = np.zeros(n, dtype=np.int8)
+    for k in range(1, len(starts)):
+        s, e = starts[k], (starts[k + 1] if k + 1 < len(starts) else n)
+        if not np.isnan(e200[k - 1]):
+            out[s:e] = 1 if c1[k - 1] > e200[k - 1] else -1
+    return out
+
+
+# ===================== BACKTEST ENGINE =====================
+def run_backtest(times, arr, bias_1h, days=365):
+    o, h, l, c = arr[:, 0], arr[:, 1], arr[:, 2], arr[:, 3]
+    n = len(c)
+    cutoff_ts = times[-1] - days * 86400
+    start_idx = max(30, int(np.searchsorted(times, cutoff_ts)))
+    fee = (FEE_BPS + SLIP_BPS) / 10000.0
+    eq, curve, pnls, wins = START_BALANCE, [START_BALANCE], [], 0
+
+    i = start_idx
+    while i < n - 30:
+        b = bias_1h[i]
+        if b == 0:
+            i += 1
+            continue
+
+        rng_hi = np.max(h[i - 16:i - 4])
+        rng_lo = np.min(l[i - 16:i - 4])
+        ob_hi, ob_lo = max(o[i - 2], c[i - 2]), min(o[i - 2], c[i - 2])
+
+        side = None
+        if b == 1 and c[i - 1] > rng_hi and l[i] <= ob_hi and h[i] >= ob_lo:
+            side = "LONG"
+            entry = (0.5 * (ob_hi + ob_lo)) * (1.0 + fee)
+            stop = min(min(l[i - 3:i + 1]) * 0.996, entry * (1.0 - MIN_SL_PCT))
+        elif b == -1 and c[i - 1] < rng_lo and h[i] >= ob_lo and l[i] <= ob_hi:
+            side = "SHORT"
+            entry = (0.5 * (ob_hi + ob_lo)) * (1.0 - fee)
+            stop = max(max(h[i - 3:i + 1]) * 1.004, entry * (1.0 + MIN_SL_PCT))
+
+        if side is None:
+            i += 1
+            continue
+
+        risk = abs(entry - stop)
+        if risk <= 0:
+            i += 1
+            continue
+
+        qty = (eq * RISK_PCT) / risk
+        half_qty = qty * 0.5
+        tp1 = entry + RR_PARTIAL * risk if side == "LONG" else entry - RR_PARTIAL * risk
+        tp2 = entry + RR_FINAL * risk if side == "LONG" else entry - RR_FINAL * risk
+
+        cur_stop = stop
+        partial_done = False
+        realized = 0.0
+        exit_idx = min(i + 1 + 96, n - 1)
+        closed_qty = 0.0
+
+        for j in range(i + 1, exit_idx + 1):
+            if side == "LONG":
+                if not partial_done and h[j] >= tp1:
+                    fill1 = tp1 * (1.0 - fee)
+                    realized += (fill1 - entry) * half_qty - (entry + fill1) * half_qty * fee
+                    closed_qty += half_qty
+                    cur_stop = entry
+                    partial_done = True
+                if l[j] <= cur_stop:
+                    rem = qty - closed_qty
+                    fill2 = cur_stop * (1.0 - fee)
+                    realized += (fill2 - entry) * rem - (entry + fill2) * rem * fee
+                    closed_qty = qty
+                    exit_idx = j
+                    break
+                if h[j] >= tp2:
+                    rem = qty - closed_qty
+                    fill2 = tp2 * (1.0 - fee)
+                    realized += (fill2 - entry) * rem - (entry + fill2) * rem * fee
+                    closed_qty = qty
+                    exit_idx = j
+                    break
+            else:
+                if not partial_done and l[j] <= tp1:
+                    fill1 = tp1 * (1.0 + fee)
+                    realized += (entry - fill1) * half_qty - (entry + fill1) * half_qty * fee
+                    closed_qty += half_qty
+                    cur_stop = entry
+                    partial_done = True
+                if h[j] >= cur_stop:
+                    rem = qty - closed_qty
+                    fill2 = cur_stop * (1.0 + fee)
+                    realized += (entry - fill2) * rem - (entry + fill2) * rem * fee
+                    closed_qty = qty
+                    exit_idx = j
+                    break
+                if l[j] <= tp2:
+                    rem = qty - closed_qty
+                    fill2 = tp2 * (1.0 + fee)
+                    realized += (entry - fill2) * rem - (entry + fill2) * rem * fee
+                    closed_qty = qty
+                    exit_idx = j
+                    break
+
+        if closed_qty < qty:
+            rem = qty - closed_qty
+            exit_px = c[exit_idx]
+            fill2 = exit_px * (1.0 - fee if side == "LONG" else 1.0 + fee)
+            realized += ((fill2 - entry) * rem if side == "LONG" else (entry - fill2) * rem) - (entry + fill2) * rem * fee
+
+        eq += realized
+        pnls.append(realized)
+        curve.append(eq)
+        if realized > 0:
+            wins += 1
+        i = exit_idx + 1
+
+    ca = np.array(curve)
+    dd = ((ca - np.maximum.accumulate(ca)) / np.maximum.accumulate(ca)).min() * 100.0 if len(ca) > 1 else 0.0
+    gw, gl = sum(x for x in pnls if x > 0), abs(sum(x for x in pnls if x < 0))
+    pf = round(gw / gl, 2) if gl > 0 else (999.0 if gw > 0 else 0.0)
+    return {
+        "symbol": COIN,
+        "days": days,
+        "trades": len(pnls),
+        "wr_pct": round(wins / len(pnls) * 100, 2) if pnls else 0.0,
+        "ret_pct": round((eq - START_BALANCE) / START_BALANCE * 100, 2),
+        "dd_pct": round(float(dd), 2),
+        "pf": pf,
+        "final_eq": round(eq, 2),
+    }
+
+
+# ===================== STATE & LIVE PAPER SCANNER =====================
 def load_state():
     if os.path.exists(STATE_FILE):
-        try:
-            with open(STATE_FILE, "r") as f:
-                data = json.load(f)
-                data.setdefault("history", [])
-                return data
-        except Exception:
-            pass
+        with open(STATE_FILE, "r") as f:
+            return json.load(f)
     return {
-        "equity": START_EQUITY,
-        "peak_equity": START_EQUITY,
-        "positions": {},
-        "cooldowns": {},
-        "last_candle_ts": {},
-        "stats": {"wins": 0, "losses": 0, "pnl": 0.0},
+        "virtual_balance": START_BALANCE,
+        "position": None,
         "history": [],
+        "auto_trade_enabled": False,
+        "mode": "PAPER",
     }
 
 
 def save_state(state):
-    try:
-        with open(STATE_FILE, "w") as f:
-            json.dump(state, f, indent=2)
-    except Exception as e:
-        print(f"[WARN] Failed to save state: {e}", flush=True)
-
-
-# ==================== MARKET DATA ====================
-def fetch_klines(symbol, interval, limit=250):
-    try:
-        r = SESSION.get(
-            BASE_URL,
-            params={"symbol": symbol, "interval": interval, "limit": limit},
-            timeout=15,
-        )
-        if r.status_code == 200:
-            return r.json()
-    except Exception as e:
-        print(f"[ERR] Fetch {symbol} {interval}: {e}", flush=True)
-    return []
-
-
-# ==================== INDICATORS ====================
-def calc_ema(vals, period):
-    if not vals:
-        return []
-    k = 2.0 / (period + 1)
-    e = vals[0]
-    out = [e]
-    for v in vals[1:]:
-        e = v * k + e * (1 - k)
-        out.append(e)
-    return out
-
-
-def calc_macd_hist(vals):
-    e12, e26 = calc_ema(vals, 12), calc_ema(vals, 26)
-    macd = [e12[i] - e26[i] for i in range(len(vals))]
-    sig = calc_ema(macd, 9)
-    return [macd[i] - sig[i] for i in range(len(vals))]
-
-
-def calc_atr(h, l, c, period=14):
-    atr = [0.0] * len(c)
-    if len(c) < period + 1:
-        return atr
-    trs = [h[0] - l[0]] + [
-        max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1]))
-        for i in range(1, len(c))
-    ]
-    cur = sum(trs[:period]) / period
-    atr[period - 1] = cur
-    for i in range(period, len(c)):
-        cur = (cur * (period - 1) + trs[i]) / period
-        atr[i] = cur
-    return atr
-
-
-def calc_adx(h, l, c, period=14):
-    n = len(c)
-    adx = [0.0] * n
-    if n < period * 2 + 2:
-        return adx
-    pdm, mdm, tr = [0.0] * n, [0.0] * n, [0.0] * n
-    for i in range(1, n):
-        up, dn = h[i] - h[i - 1], l[i - 1] - l[i]
-        pdm[i] = up if (up > dn and up > 0) else 0.0
-        mdm[i] = dn if (dn > up and dn > 0) else 0.0
-        tr[i] = max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1]))
-    atr_s = sum(tr[1 : period + 1])
-    p_s = sum(pdm[1 : period + 1])
-    m_s = sum(mdm[1 : period + 1])
-    dx_list = []
-    for i in range(period + 1, n):
-        atr_s = atr_s - atr_s / period + tr[i]
-        p_s = p_s - p_s / period + pdm[i]
-        m_s = m_s - m_s / period + mdm[i]
-        p_di = 100 * p_s / atr_s if atr_s else 0
-        m_di = 100 * m_s / atr_s if atr_s else 0
-        dx = 100 * abs(p_di - m_di) / (p_di + m_di) if (p_di + m_di) else 0
-        dx_list.append(dx)
-        if len(dx_list) == period:
-            adx[i] = sum(dx_list) / period
-        elif len(dx_list) > period:
-            adx[i] = (adx[i - 1] * (period - 1) + dx) / period
-    return adx
-
-
-def calc_supertrend(h, l, c, period=10, mult=3.0):
-    atr = calc_atr(h, l, c, period)
-    n = len(c)
-    st_dir, upper, lower = [1] * n, [0.0] * n, [0.0] * n
-    for i in range(period, n):
-        hl2 = (h[i] + l[i]) / 2.0
-        bu, bl = hl2 + mult * atr[i], hl2 - mult * atr[i]
-        upper[i] = bu if (i == period or bu < upper[i - 1] or c[i - 1] > upper[i - 1]) else upper[i - 1]
-        lower[i] = bl if (i == period or bl > lower[i - 1] or c[i - 1] < lower[i - 1]) else lower[i - 1]
-        if i == period:
-            st_dir[i] = 1
-        elif st_dir[i - 1] == 1:
-            st_dir[i] = -1 if c[i] < lower[i] else 1
-        else:
-            st_dir[i] = 1 if c[i] > upper[i] else -1
-    return st_dir
-
-
-# ==================== CORE ENGINE LOGIC ====================
-def now_str():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-
-
-def check_symbol(sym, state):
-    now_ts = int(time.time())
-    k5 = fetch_klines(sym, "5m", 100)
-    if len(k5) < 40:
-        return
-
-    p = float(k5[-1][4])
-    LIVE_PRICES[sym] = p
-    pos = state["positions"].get(sym)
-
-    # 1. Manage Open Position
-    if pos:
-        rd = pos["r_dist"]
-        if not pos["be"] and rd > 0:
-            if (pos["side"] == "LONG" and p >= pos["entry"] + rd * BE_TRIGGER_R) or (
-                pos["side"] == "SHORT" and p <= pos["entry"] - rd * BE_TRIGGER_R
-            ):
-                pos["sl"] = pos["entry"]
-                pos["be"] = True
-                print(f"[{now_str()}] [BE] {sym} {pos['side']} SL moved to Break-Even @ {pos['entry']:.4f}", flush=True)
-                save_state(state)
-
-        hit_tp = (pos["side"] == "LONG" and p >= pos["tp"]) or (pos["side"] == "SHORT" and p <= pos["tp"])
-        hit_sl = (pos["side"] == "LONG" and p <= pos["sl"]) or (pos["side"] == "SHORT" and p >= pos["sl"])
-        if hit_tp or hit_sl:
-            move = (p - pos["entry"]) / pos["entry"] if pos["side"] == "LONG" else (pos["entry"] - p) / pos["entry"]
-            pnl = (pos["margin"] * LEVERAGE * move) - pos["fee"]
-            state["equity"] += pnl
-            state["peak_equity"] = max(state["peak_equity"], state["equity"])
-            state["stats"]["pnl"] += pnl
-            if pnl >= 0:
-                state["stats"]["wins"] += 1
-            else:
-                state["stats"]["losses"] += 1
-            reason = "TP" if hit_tp else ("BE" if pos["be"] else "SL")
-            print(
-                f"[{now_str()}] [CLOSE-{reason}] {sym} {pos['side']} Exit:{p:.4f} PnL:${pnl:+.2f} | Eq:${state['equity']:.2f}",
-                flush=True,
-            )
-            state.setdefault("history", []).append({
-                "symbol": sym,
-                "side": pos["side"],
-                "entry": round(pos["entry"], 4),
-                "exit": round(p, 4),
-                "reason": reason,
-                "pnl": round(pnl, 2),
-                "closed_at": now_str(),
-            })
-            del state["positions"][sym]
-            state["cooldowns"][sym] = now_ts + COOLDOWN_SEC
-            save_state(state)
-        return
-
-    # 2. Check Entry Filters
-    if len(state["positions"]) >= MAX_OPEN_TRADES:
-        return
-    if now_ts < state["cooldowns"].get(sym, 0):
-        return
-    candle_ts = int(k5[-2][0])
-    if state["last_candle_ts"].get(sym) == candle_ts:
-        return
-
-    k4h = fetch_klines(sym, "4h", 250)
-    k1h = fetch_klines(sym, "1h", 100)
-    k15 = fetch_klines(sym, "15m", 60)
-    if len(k4h) < 210 or len(k1h) < 60 or len(k15) < 40:
-        return
-
-    # 4H Trend Bias (EMA 200 + SuperTrend)
-    h4 = [float(x[2]) for x in k4h]
-    l4 = [float(x[3]) for x in k4h]
-    c4 = [float(x[4]) for x in k4h]
-    ema4h = calc_ema(c4, HTF_EMA_PERIOD)
-    st4h = calc_supertrend(h4, l4, c4, HTF_ST_PERIOD, HTF_ST_MULT)
-    if c4[-2] > ema4h[-2] and st4h[-2] == 1:
-        bias = "BULL"
-    elif c4[-2] < ema4h[-2] and st4h[-2] == -1:
-        bias = "BEAR"
-    else:
-        bias = "NEUTRAL"
-
-    # 1H ADX Momentum Filter
-    h1 = [float(x[2]) for x in k1h]
-    l1 = [float(x[3]) for x in k1h]
-    c1 = [float(x[4]) for x in k1h]
-    adx_val = calc_adx(h1, l1, c1, 14)[-2]
-    adx_ok = adx_val >= MIN_ADX_1H
-
-    # 15m SMC (Liquidity Sweep OR FVG)
-    o15 = [float(x[1]) for x in k15]
-    h15 = [float(x[2]) for x in k15]
-    l15 = [float(x[3]) for x in k15]
-    c15 = [float(x[4]) for x in k15]
-    prev_high = max(h15[-29:-5])
-    prev_low = min(l15[-29:-5])
-    hh1, hh2, hh3 = h15[-4], h15[-3], h15[-2]
-    ll1, ll2, ll3 = l15[-4], l15[-3], l15[-2]
-    cc3, oo3 = c15[-2], o15[-2]
-
-    bull_poi = (min(ll1, ll2, ll3) < prev_low and cc3 > prev_low and cc3 > oo3) or (ll3 > hh1)
-    bear_poi = (max(hh1, hh2, hh3) > prev_high and cc3 < prev_high and cc3 < oo3) or (hh3 < ll1)
-    smc_ok = (bias == "BULL" and bull_poi) or (bias == "BEAR" and bear_poi)
-
-    # 5m SuperTrend + Strong Close + MACD Histogram Momentum
-    o5 = [float(x[1]) for x in k5]
-    h5 = [float(x[2]) for x in k5]
-    l5 = [float(x[3]) for x in k5]
-    c5 = [float(x[4]) for x in k5]
-    st5 = calc_supertrend(h5, l5, c5, LTF_ST_PERIOD, LTF_ST_MULT)
-    mh5 = calc_macd_hist(c5)
-
-    st5_bull = (st5[-2] == 1) and (c5[-2] > o5[-2] and c5[-2] > h5[-3]) and (mh5[-2] > mh5[-3])
-    st5_bear = (st5[-2] == -1) and (c5[-2] < o5[-2] and c5[-2] < l5[-3]) and (mh5[-2] < mh5[-3])
-    ltf_ok = (bias == "BULL" and st5_bull) or (bias == "BEAR" and st5_bear)
-
-    # Update live v9.3 Radar (4/4 Exact Match Required)
-    checks = [bias != "NEUTRAL", adx_ok, smc_ok, ltf_ok]
-    matched = sum(1 for c in checks if c)
-    RADAR_DATA[sym] = {
-        "price": round(p, 4),
-        "bias": bias,
-        "adx": round(adx_val, 1),
-        "checks": {"4h": bias != "NEUTRAL", "1h_adx": adx_ok, "15m_smc": smc_ok, "5m_st_macd": ltf_ok},
-        "matched": f"{matched}/4",
-        "ready": matched == 4,
-    }
-    print(
-        f"[RADAR] {sym:<8} ${p:<8.4f} | 4H:{bias:<7} | ADX:{adx_val:>4.1f}({'OK' if adx_ok else 'NO'}) "
-        f"| SMC:{'OK' if smc_ok else 'NO'} | 5m:{'OK' if ltf_ok else 'NO'} | MATCH:{matched}/4",
-        flush=True,
-    )
-
-    if matched < 4:
-        return
-
-    sig, sl_price = None, 0.0
-    if bias == "BULL" and bull_poi and st5_bull:
-        sig, sl_price = "LONG", min(ll1, ll2, ll3) * 0.999
-    elif bias == "BEAR" and bear_poi and st5_bear:
-        sig, sl_price = "SHORT", max(hh1, hh2, hh3) * 1.001
-
-    if sig:
-        rd = abs(p - sl_price)
-        if p * 0.002 < rd < p * 0.030:
-            state["last_candle_ts"][sym] = candle_ts
-            eq = state["equity"]
-            notional = min((eq * RISK_PER_TRADE_PCT) / (rd / p), eq * MAX_MARGIN_PCT * LEVERAGE)
-            margin = notional / LEVERAGE
-            fee = notional * FEE_RATE_PER_SIDE * 2
-            tp_price = p + rd * RR_RATIO if sig == "LONG" else p - rd * RR_RATIO
-            state["positions"][sym] = {
-                "side": sig,
-                "entry": p,
-                "sl": sl_price,
-                "tp": tp_price,
-                "r_dist": rd,
-                "be": False,
-                "margin": margin,
-                "fee": fee,
-                "opened_at": now_str(),
-            }
-            save_state(state)
-            print(
-                f"[{now_str()}] [OPEN-{sig}] {sym} Entry:{p:.4f} SL:{sl_price:.4f} TP:{tp_price:.4f} Margin:${margin:.2f}",
-                flush=True,
-            )
+    with open(STATE_FILE, "w") as f:
+        json.dump(state, f, indent=2)
 
 
 def main():
-    global LAST_SCAN_MS
-    # Start lightweight HTTP server so Render detects open port cleanly
-    threading.Thread(target=start_health_server, daemon=True).start()
-
+    print(f"=== RBX AI Bot Started | ONLY {COIN} | 15m MTF OB | Risk 1.0% ===")
     state = load_state()
-    print("=" * 64, flush=True)
-    print(f"RBXAI v9.3 PAPER BOT STARTED | Equity: ${state['equity']:.2f}", flush=True)
-    print(f"Pairs: {SYMBOLS} | Risk: 0.5% | Target: 2.5% (5R) | MaxOpen: {MAX_OPEN_TRADES}", flush=True)
-    print("=" * 64, flush=True)
+    fb_put("bot_control", {
+        "coin": COIN,
+        "timeframe": INTERVAL,
+        "risk_pct": 1.0,
+        "min_sl_pct": 1.0,
+        "mode": "PAPER",
+        "auto_trade_enabled": False,
+        "status": "RUNNING",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
     while True:
         try:
-            t0 = time.time()
-            for s in SYMBOLS:
-                check_symbol(s, state)
-            LAST_SCAN_MS = int((time.time() - t0) * 1000)
+            times, arr = fetch_klines(COIN, INTERVAL, limit=400)
+            o, h, l, c = arr[:, 0], arr[:, 1], arr[:, 2], arr[:, 3]
+            bias_1h = build_1h_ema200(times, c)
+            price = float(c[-1])
+            b_now = int(bias_1h[-1])
+            i = len(c) - 1
+
+            # Check manual control / reset from dashboard
+            ctrl = fb_get("bot_control") or {}
+            if ctrl.get("reset_balance"):
+                state["virtual_balance"] = START_BALANCE
+                state["position"] = None
+                state["history"] = []
+                save_state(state)
+                ctrl["reset_balance"] = False
+                fb_put("bot_control", ctrl)
+
+            # Signal check on latest closed candle setup
+            rng_hi = float(np.max(h[i - 16:i - 4]))
+            rng_lo = float(np.min(l[i - 16:i - 4]))
+            ob_hi, ob_lo = float(max(o[i - 2], c[i - 2])), float(min(o[i - 2], c[i - 2]))
+            fee = (FEE_BPS + SLIP_BPS) / 10000.0
+
+            signal = "WAIT"
+            entry = stop = tp1 = tp2 = 0.0
+
+            if b_now == 1 and c[i - 1] > rng_hi and l[i] <= ob_hi and h[i] >= ob_lo:
+                signal = "LONG"
+                entry = (0.5 * (ob_hi + ob_lo)) * (1.0 + fee)
+                stop = min(float(np.min(l[i - 3:i + 1])) * 0.996, entry * (1.0 - MIN_SL_PCT))
+                risk = abs(entry - stop)
+                tp1 = entry + RR_PARTIAL * risk
+                tp2 = entry + RR_FINAL * risk
+            elif b_now == -1 and c[i - 1] < rng_lo and h[i] >= ob_lo and l[i] <= ob_hi:
+                signal = "SHORT"
+                entry = (0.5 * (ob_hi + ob_lo)) * (1.0 - fee)
+                stop = max(float(np.max(h[i - 3:i + 1])) * 1.004, entry * (1.0 + MIN_SL_PCT))
+                risk = abs(entry - stop)
+                tp1 = entry - RR_PARTIAL * risk
+                tp2 = entry - RR_FINAL * risk
+
+            # Update unrealized PnL if paper position active
+            unrealized = 0.0
+            pos = state.get("position")
+            if pos:
+                qty = pos["qty"]
+                if pos["side"] == "LONG":
+                    unrealized = (price - pos["entry"]) * qty
+                else:
+                    unrealized = (pos["entry"] - price) * qty
+
+            # Push live status to Firebase
+            fb_put("live_status", {
+                "coin": COIN,
+                "price": round(price, 4),
+                "bias_1h": "BULLISH" if b_now == 1 else ("BEARISH" if b_now == -1 else "NEUTRAL"),
+                "signal": signal,
+                "entry": round(entry, 4),
+                "stop": round(stop, 4),
+                "tp1": round(tp1, 4),
+                "tp2": round(tp2, 4),
+                "virtual_balance": round(state["virtual_balance"], 2),
+                "unrealized_pnl": round(unrealized, 2),
+                "active_position": pos,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            })
+
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] {COIN} ${price:.4f} | Bias:{b_now} | Sig:{signal} | Bal:${state['virtual_balance']:.2f}")
         except Exception as e:
-            print(f"[LOOP ERR] {e}", flush=True)
-        time.sleep(POLL_INTERVAL_SEC)
+            print(f"[LOOP ERR] {e}")
+
+        time.sleep(POLL_SECONDS)
 
 
 if __name__ == "__main__":
